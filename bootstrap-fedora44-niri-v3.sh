@@ -70,6 +70,7 @@ DOTFILES_REPO=""
 DOTFILES_BRANCH=""
 DOTFILES_DIR="$SCRIPT_DIR"
 EXTERNAL_DOTFILES_DIR="$HOME/.dotfiles-external"
+REUSE_DOTFILES_CHECKOUT=0
 
 usage() {
     cat <<'EOF'
@@ -178,6 +179,9 @@ echo "==> Installing for $INSTALL_USER (uid $INSTALL_UID, home $INSTALL_HOME)"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$HOME/.dotfiles-backup-$timestamp"
 
+source "$SCRIPT_DIR/bootstrap/dotfiles-checkout.sh"
+resolve_dotfiles_checkout
+
 if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "==> DRY RUN: no changes will be made. Planned actions:"
     echo "  - dnf upgrade --refresh, then base CLI/dev/networking packages"
@@ -195,8 +199,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
     [[ "$WITH_CONTAINERLAB" -eq 1 ]] && echo "  - [--with-containerlab] containerlab + clab_admins group"
     [[ "$CONFIGURE_GITHUB" -eq 1 ]] && echo "  - [--configure-github] Git identity + gh auth (interactive)"
     [[ "$CONFIGURE_NETWORK" -eq 1 ]] && echo "  - [--configure-network] Static IP $STATIC_IP via nmcli (interactive)"
-    echo "  - Dotfiles source: $DOTFILES_DIR"
-    [[ -n "$DOTFILES_REPO" ]] && echo "    (alternate repo: $DOTFILES_REPO branch: ${DOTFILES_BRANCH:-default})"
+    report_dotfiles_checkout
     echo "  - Link configs (backups to $BACKUP_DIR), seed themes, provision web apps"
     echo "  - Install + configure Noctalia Greeter; enable greetd + graphical.target"
     echo "  - Interactive steps (GitHub auth, network) still require a terminal"
@@ -237,36 +240,6 @@ if [[ "$CURRENT_MAJOR" != "$FEDORA_MAJOR" ]]; then
     fi
 fi
 
-backup_and_link() {
-    local source="$1"
-    local target="$2"
-
-    [[ -e "$source" || -L "$source" ]] || return 0
-
-    mkdir -p "$(dirname "$target")"
-
-    if [[ -L "$target" ]]; then
-        local current desired
-        current="$(readlink -f "$target" 2>/dev/null || true)"
-        desired="$(readlink -f "$source" 2>/dev/null || true)"
-
-        if [[ "$current" == "$desired" ]]; then
-            echo "    already linked: $target"
-            return 0
-        fi
-    fi
-
-    if [[ -e "$target" || -L "$target" ]]; then
-        local relative="${target#$HOME/}"
-        mkdir -p "$BACKUP_DIR/$(dirname "$relative")"
-        mv "$target" "$BACKUP_DIR/$relative"
-        echo "    backed up: $target -> $BACKUP_DIR/$relative"
-    fi
-
-    ln -s "$source" "$target"
-    echo "    linked: $target -> $source"
-}
-
 backup_and_copy() {
     local source="$1"
     local target="$2"
@@ -284,6 +257,9 @@ backup_and_copy() {
     install -m 0644 "$source" "$target"
     echo "    copied runtime seed: $target"
 }
+
+echo "==> Selected dotfiles checkout"
+report_dotfiles_checkout
 
 echo "==> Updating Fedora"
 sudo dnf -y upgrade --refresh
@@ -651,38 +627,7 @@ echo "==> Setting Rosé Pine cursor theme"
 gsettings set org.gnome.desktop.interface cursor-theme 'BreezeX-RosePine-Linux'
 gsettings set org.gnome.desktop.interface cursor-size 24
 
-if [[ -n "$DOTFILES_REPO" ]]; then
-    DOTFILES_DIR="$EXTERNAL_DOTFILES_DIR"
-
-    echo "==> Using alternate dotfiles repository"
-    echo "    repo: $DOTFILES_REPO"
-    echo "    dir:  $DOTFILES_DIR"
-
-    if [[ -d "$DOTFILES_DIR/.git" ]]; then
-        git -C "$DOTFILES_DIR" fetch --all --prune
-
-        if [[ -n "$DOTFILES_BRANCH" ]]; then
-            git -C "$DOTFILES_DIR" checkout "$DOTFILES_BRANCH"
-            git -C "$DOTFILES_DIR" pull --ff-only origin "$DOTFILES_BRANCH"
-        else
-            git -C "$DOTFILES_DIR" pull --ff-only
-        fi
-
-    elif [[ -e "$DOTFILES_DIR" ]]; then
-        echo "ERROR: $DOTFILES_DIR exists but is not a Git repository." >&2
-        exit 1
-
-    else
-        if [[ -n "$DOTFILES_BRANCH" ]]; then
-            git clone --branch "$DOTFILES_BRANCH" "$DOTFILES_REPO" "$DOTFILES_DIR"
-        else
-            git clone "$DOTFILES_REPO" "$DOTFILES_DIR"
-        fi
-    fi
-else
-    echo "==> Using dotfiles from this repository"
-    echo "    $DOTFILES_DIR"
-fi
+prepare_dotfiles_checkout
 
 WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
 if [[ ! -f "$WEB_APP_SOURCE" || -L "$WEB_APP_SOURCE" || ! -x "$WEB_APP_SOURCE" ]]; then

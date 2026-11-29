@@ -16,6 +16,7 @@ jobs:
         run: |
           set -e
           bash -n bootstrap-fedora44-niri-v3.sh
+          bash -n bootstrap/dotfiles-checkout.sh
           bash -n install-noctalia-greeter.sh
           bash -n configure-noctalia-greeter.sh
           bash -n noctalia/plugins/command-center/dispatch-action.sh
@@ -56,6 +57,9 @@ jobs:
           bash bootstrap-fedora44-niri-v3.sh --help >/dev/null
           bash bootstrap-fedora44-niri-v3.sh --dry-run >/dev/null
           echo "--help and --dry-run parse cleanly"
+
+      - name: Bootstrap checkout selection
+        run: bash bootstrap/tests/test-dotfiles-checkout.sh
 
       # niri validate and noctalia config validate require the niri and
       # noctalia binaries, which are not available on ubuntu runners. They
