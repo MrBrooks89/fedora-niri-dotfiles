@@ -111,7 +111,7 @@ type = "workspaces"
 type = "tray"
 
 [widget.screen-recorder]
-type = "noctalia/screen_recorder:recorder"
+type = "mrbrooks/screen_recorder:recorder"
 
 [widget.codexbar]
 type = "salemsayed/codexbar-meter:bar"
@@ -143,7 +143,7 @@ type = "wifi"
 [[control_center.shortcuts]]
 type = "bluetooth"
 [[control_center.shortcuts]]
-type = "screen_recorder"
+type = "mrbrooks/screen_recorder:toggle"
 [[control_center.shortcuts]]
 type = "wallpaper"
 [[control_center.shortcuts]]
@@ -246,7 +246,7 @@ auto_hide = true
 magnification = false
 
 [plugins]
-enabled = ["noctalia/screen_recorder", "salemsayed/codexbar-meter", "mrbrooks/command-center"]
+enabled = ["mrbrooks/screen_recorder", "salemsayed/codexbar-meter", "mrbrooks/command-center"]
 auto_update = "all"
 
 [[plugins.source]]
@@ -267,7 +267,7 @@ kind = "git"
 location = "https://github.com/noctalia-dev/community-plugins"
 enabled = true
 
-[plugin_settings."noctalia/screen_recorder"]
+[plugin_settings."mrbrooks/screen_recorder"]
 directory = "~/Videos/ScreenRecordings"
 resolution = "original"
 frame_rate = 60
