@@ -61,6 +61,9 @@ jobs:
       - name: Bootstrap checkout selection
         run: bash bootstrap/tests/test-dotfiles-checkout.sh
 
+      - name: Screenshot save collisions
+        run: bash noctalia/plugins/command-center/tests/test-capture-saves.sh
+
       # niri validate and noctalia config validate require the niri and
       # noctalia binaries, which are not available on ubuntu runners. They
       # remain host-side checks per AGENTS.md; this job covers everything
