@@ -230,6 +230,13 @@ Use a specific branch:
     --dotfiles-branch main
 ```
 
+Use `--dry-run` to see the selected source, branch, and absolute destination
+without cloning or fetching. Relative paths resolve from the directory where
+you invoke bootstrap. An existing destination must be a Git checkout whose
+`origin` matches `--dotfiles-repo`. A mismatch stops bootstrap before host
+changes. Without `--dotfiles-branch`, an existing checkout uses its current
+branch and a fresh clone uses the remote default branch.
+
 The alternate repo should follow the same layout:
 
 ```text
