@@ -262,8 +262,8 @@ binds {
 
 
     // Play/Pause and Next for music player using playerctl
-    F9 hotkey-overlay-title="Media: Play or Pause" { spawn-sh "playerctl play-pause"; }
-    F10 hotkey-overlay-title="Media: Next Track" { spawn-sh  "playerctl next"; }
+    F5 hotkey-overlay-title="Media: Play or Pause" { spawn-sh "playerctl play-pause"; }
+    F6 hotkey-overlay-title="Media: Next Track" { spawn-sh  "playerctl next"; }
 
     // Hardware keys use Noctalia so volume and brightness OSDs stay in sync.
     XF86AudioRaiseVolume allow-when-locked=true { spawn "noctalia" "msg" "volume-up" "5"; }
