@@ -269,12 +269,18 @@ enabled = true
 
 [plugin_settings."noctalia/screen_recorder"]
 directory = "~/Videos/ScreenRecordings"
+resolution = "original"
 frame_rate = 60
+frame_rate_mode = "cfr"
+video_encoder = "gpu"
+video_codec = "hevc"
+video_bitrate_mode = "qp"
+video_qp = 20
 audio_codec = "aac"
-video_codec = "h264"
+audio_bitrate = 256
 video_source = "portal"
 audio_source = "default_output"
-show_cursor = true
+show_cursor = false
 
 [plugin_settings."salemsayed/codexbar-meter"]
 codexbarPath = "codexbar"

@@ -4,6 +4,20 @@ This repository provisions a Fedora 44 workstation for the non-root account
 that runs the bootstrap. Niri and Noctalia v5 are the desktop, with greetd and
 Noctalia Greeter handling login.
 
+## Agent skills
+
+### Issue tracker
+
+Track issues and specs in GitHub Issues. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use a single-context layout. See `docs/agents/domain.md`.
+
 ## Configuration ownership
 
 - `niri/` is linked to `~/.config/niri`.

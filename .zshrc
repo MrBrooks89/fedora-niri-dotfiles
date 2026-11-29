@@ -56,3 +56,7 @@ export PATH="$HOME/.opencode/bin:$PATH"
 # bun
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
+
+if command -v lifeos >/dev/null 2>&1; then
+  alias codex="lifeos"
+fi
