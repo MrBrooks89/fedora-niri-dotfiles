@@ -180,6 +180,7 @@ timestamp="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$HOME/.dotfiles-backup-$timestamp"
 
 source "$SCRIPT_DIR/bootstrap/dotfiles-checkout.sh"
+source "$SCRIPT_DIR/bootstrap/activate-dotfiles.sh"
 resolve_dotfiles_checkout
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -239,24 +240,6 @@ if [[ "$CURRENT_MAJOR" != "$FEDORA_MAJOR" ]]; then
         [[ "$answer" =~ ^[Yy]$ ]] || exit 1
     fi
 fi
-
-backup_and_copy() {
-    local source="$1"
-    local target="$2"
-
-    [[ -f "$source" ]] || return 0
-    mkdir -p "$(dirname "$target")"
-
-    if [[ -e "$target" || -L "$target" ]]; then
-        local relative="${target#$HOME/}"
-        mkdir -p "$BACKUP_DIR/$(dirname "$relative")"
-        mv "$target" "$BACKUP_DIR/$relative"
-        echo "    backed up: $target -> $BACKUP_DIR/$relative"
-    fi
-
-    install -m 0644 "$source" "$target"
-    echo "    copied runtime seed: $target"
-}
 
 echo "==> Selected dotfiles checkout"
 report_dotfiles_checkout
@@ -636,50 +619,7 @@ if [[ ! -f "$WEB_APP_SOURCE" || -L "$WEB_APP_SOURCE" || ! -x "$WEB_APP_SOURCE" ]
     exit 1
 fi
 
-echo "==> Seeding generated theme files for first login"
-mkdir -p \
-    "$DOTFILES_DIR/niri" \
-    "$DOTFILES_DIR/kitty/themes" \
-    "$DOTFILES_DIR/btop/themes"
-
-if [[ ! -e "$DOTFILES_DIR/niri/noctalia.kdl" ]]; then
-    cat > "$DOTFILES_DIR/niri/noctalia.kdl" <<'EOF'
-// Bootstrap fallback. Noctalia replaces this file when it applies templates.
-EOF
-fi
-
-if [[ ! -e "$DOTFILES_DIR/kitty/themes/noctalia.conf" ]]; then
-    cat > "$DOTFILES_DIR/kitty/themes/noctalia.conf" <<'EOF'
-# Bootstrap fallback. Noctalia replaces this file when it applies templates.
-foreground #f8f8f2
-background #282a36
-EOF
-fi
-
-if [[ ! -e "$DOTFILES_DIR/btop/themes/noctalia.theme" ]]; then
-    cat > "$DOTFILES_DIR/btop/themes/noctalia.theme" <<'EOF'
-# Bootstrap fallback. Noctalia replaces this file when it applies templates.
-theme[main_bg]="#282a36"
-theme[main_fg]="#f8f8f2"
-EOF
-fi
-
-echo "==> Linking dotfiles"
-
-backup_and_link "$DOTFILES_DIR/.zshrc"        "$HOME/.zshrc"
-backup_and_copy "$DOTFILES_DIR/starship.toml" "$HOME/.config/starship.toml"
-backup_and_link "$DOTFILES_DIR/kitty"         "$HOME/.config/kitty"
-backup_and_link "$DOTFILES_DIR/niri"          "$HOME/.config/niri"
-backup_and_link "$DOTFILES_DIR/nvim"          "$HOME/.config/nvim"
-backup_and_link "$DOTFILES_DIR/btop"          "$HOME/.config/btop"
-backup_and_link "$DOTFILES_DIR/noctalia"      "$HOME/.config/noctalia"
-backup_and_link "$DOTFILES_DIR/satty"         "$HOME/.config/satty"
-backup_and_link "$WEB_APP_SOURCE" "$HOME/.local/bin/fedora-web-app"
-for skill_dir in "$DOTFILES_DIR"/codex/skills/*; do
-    [[ -d "$skill_dir" ]] || continue
-    backup_and_link "$skill_dir" "$HOME/.codex/skills/$(basename "$skill_dir")"
-done
-backup_and_link "$DOTFILES_DIR/chatgpt/chatgpt.desktop" "$HOME/.local/share/applications/chatgpt.desktop"
+activate_dotfiles
 
 echo "==> Provisioning the Outlook web app"
 "$WEB_APP_SOURCE" preset outlook
@@ -692,27 +632,6 @@ update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 if [[ -d "$BACKUP_DIR" ]]; then
     echo "    previous configs saved under: $BACKUP_DIR"
 fi
-
-NIRI_DIR="$HOME/.config/niri"
-NIRI_CONFIG="$NIRI_DIR/config.kdl"
-
-if [[ ! -e "$NIRI_CONFIG" ]]; then
-    mkdir -p "$NIRI_DIR"
-
-    cat > "$NIRI_CONFIG" <<'EOF'
-// Minimal fallback niri config.
-// Normally restore your real config from your dotfiles repository.
-
-spawn-at-startup "noctalia"
-
-binds {
-    Mod+P { spawn-sh "noctalia msg session-toggle"; }
-}
-EOF
-fi
-
-echo "==> Validating linked Niri configuration"
-niri validate -c "$NIRI_CONFIG"
 
 SCREENSHOT="$HOME/.config/niri/screenshot.sh"
 
