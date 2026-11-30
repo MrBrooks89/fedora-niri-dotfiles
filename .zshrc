@@ -10,9 +10,6 @@ setopt APPEND_HISTORY
 setopt SHARE_HISTORY
 setopt INC_APPEND_HISTORY
 
-# ~/.zshrc
-eval "$(starship init zsh)"
-
 # Session environment variables
 export PATH="$HOME/go/bin:$PATH"
 
@@ -41,6 +38,9 @@ if [ -f "$HOME/.env" ]; then
   done < "$HOME/.env"
 fi
 export PATH="$HOME/.local/bin:$PATH"
+
+# Bootstrap installs Starship in ~/.local/bin for login and non-login shells.
+eval "$(starship init zsh)"
 
 # Route plain `herdr` from this canonical checkout to its dedicated persistent
 # session. All arguments and all other directories retain upstream behavior.
