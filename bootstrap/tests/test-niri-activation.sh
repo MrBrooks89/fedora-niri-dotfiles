@@ -19,16 +19,19 @@ fail() {
     exit 1
 }
 
-mkdir -p "$HOME/.config" "$previous/niri" "$previous/kitty" \
-    "$DOTFILES_DIR/niri" "$DOTFILES_DIR/kitty" "$(dirname "$WEB_APP_SOURCE")"
+mkdir -p "$HOME/.config" "$previous/niri" \
+    "$DOTFILES_DIR/niri" "$DOTFILES_DIR/kitty" "$DOTFILES_DIR/chatgpt" \
+    "$DOTFILES_DIR/codex/skills/example" "$(dirname "$WEB_APP_SOURCE")"
 printf '// Previous Niri config\n' >"$previous/niri/config.kdl"
 printf 'old shell\n' >"$previous/zshrc"
 printf 'old prompt\n' >"$HOME/.config/starship.toml"
 printf 'new shell\n' >"$DOTFILES_DIR/.zshrc"
 printf 'new prompt\n' >"$DOTFILES_DIR/starship.toml"
 touch "$WEB_APP_SOURCE"
+touch "$DOTFILES_DIR/chatgpt/chatgpt.desktop"
 ln -s "$previous/niri" "$HOME/.config/niri"
-ln -s "$previous/kitty" "$HOME/.config/kitty"
+mkdir "$HOME/.config/kitty"
+printf 'old terminal\n' >"$HOME/.config/kitty/kitty.conf"
 ln -s "$previous/zshrc" "$HOME/.zshrc"
 
 printf 'include "noctalia.kdl"\n' >"$DOTFILES_DIR/niri/config.kdl"
@@ -38,25 +41,96 @@ if output="$(activate_dotfiles 2>&1)"; then
 fi
 [[ "$output" == *invalid-niri-setting* ]] || fail 'validation did not report the invalid include'
 [[ "$(readlink "$HOME/.config/niri")" == "$previous/niri" ]] || fail 'Niri link changed on validation failure'
-[[ "$(readlink "$HOME/.config/kitty")" == "$previous/kitty" ]] || fail 'Kitty link changed on validation failure'
+[[ ! -L "$HOME/.config/kitty" && -f "$HOME/.config/kitty/kitty.conf" ]] || fail 'Kitty directory changed on validation failure'
 [[ "$(readlink "$HOME/.zshrc")" == "$previous/zshrc" ]] || fail 'Zsh link changed on validation failure'
 [[ "$(cat "$HOME/.config/starship.toml")" == 'old prompt' ]] || fail 'Starship seed changed on validation failure'
 [[ ! -e "$BACKUP_DIR" && ! -e "$HOME/.local/bin/fedora-web-app" ]] || fail 'activation started before validation'
 
 rm -- "$DOTFILES_DIR/niri/noctalia.kdl"
+exec {held_lock}<"$HOME"
+flock -n "$held_lock"
+if output="$(activate_dotfiles 2>&1)"; then
+    fail 'activation succeeded while another process held the home lock'
+fi
+exec {held_lock}<&-
+[[ "$output" == *'activation lock'* && ! -e "$BACKUP_DIR" && ! -e "$DOTFILES_DIR/niri/noctalia.kdl" ]] ||
+    fail 'activation did not stop before writes when the lock was busy'
+
+mkdir -p "$BACKUP_DIR/.config/niri"
+printf 'original backup\n' >"$BACKUP_DIR/.config/niri/config.kdl"
+mkdir -p "$HOME/.local/share"
+touch "$HOME/.local/share/applications"
+if output="$(activate_dotfiles 2>&1)"; then
+    fail 'activation reported success after the last target failed'
+fi
+[[ "$output" == *applications* ]] || fail 'activation did not report the failing path'
+[[ "$output" == *"linked: $HOME/.codex/skills/example"* ]] || fail 'failure did not occur after earlier links'
+[[ "$(readlink "$HOME/.config/niri")" == "$previous/niri" ]] || fail 'Niri link was not restored'
+[[ "$(readlink "$HOME/.zshrc")" == "$previous/zshrc" ]] || fail 'Zsh link was not restored'
+[[ ! -L "$HOME/.config/kitty" && "$(cat "$HOME/.config/kitty/kitty.conf")" == 'old terminal' ]] ||
+    fail 'Kitty directory was not restored'
+[[ "$(cat "$HOME/.config/starship.toml")" == 'old prompt' ]] || fail 'Starship seed was not restored'
+[[ ! -e "$HOME/.local/bin" && ! -e "$HOME/.codex" && ! -L "$HOME/.config/btop" ]] ||
+    fail 'new activation targets or their directories remain'
+[[ "$(cat "$BACKUP_DIR/.config/niri/config.kdl")" == 'original backup' ]] || fail 'original backup was lost'
+[[ -f "$HOME/.local/share/applications" ]] || fail 'the path that blocked activation was modified'
+[[ ! -e "$DOTFILES_DIR/niri/noctalia.kdl" && ! -e "$DOTFILES_DIR/btop" ]] ||
+    fail 'new generated theme seeds remain after failure'
+
+rm -- "$HOME/.local/share/applications"
+desktop_target="$HOME/.local/share/applications/chatgpt.desktop"
+mkdir -- "${desktop_target%/*}"
+ln -s "$previous/missing-desktop" "$desktop_target"
+# Interrupt the replacement after the dangling link has been moved to backup.
+ln() {
+    if [[ "${!#}" == "$desktop_target" ]]; then
+        [[ ! -L "$desktop_target" ]] || fail 'prior desktop link was not moved before the interruption'
+        kill -TERM "$BASHPID"
+        return 1
+    fi
+    command ln "$@"
+}
+status=0
+output="$(activate_dotfiles 2>&1)" || status=$?
+unset -f ln
+[[ "$status" == 143 && "$output" == *'restoring previous targets'* ]] || fail 'TERM did not trigger rollback'
+[[ "$(readlink "$desktop_target")" == "$previous/missing-desktop" ]] || fail 'dangling desktop link was not restored'
+[[ "$(readlink "$HOME/.config/niri")" == "$previous/niri" ]] || fail 'Niri link was not restored after TERM'
+
 activate_dotfiles
 [[ -f "$DOTFILES_DIR/niri/noctalia.kdl" ]] || fail 'missing Niri theme include was not seeded'
 [[ "$(readlink "$HOME/.config/niri")" == "$DOTFILES_DIR/niri" ]] || fail 'valid Niri config was not linked'
 [[ "$(readlink "$HOME/.config/kitty")" == "$DOTFILES_DIR/kitty" ]] || fail 'valid checkout did not link Kitty'
 [[ "$(cat "$HOME/.config/starship.toml")" == 'new prompt' ]] || fail 'Starship seed was not copied'
-[[ "$(readlink "$BACKUP_DIR/.config/niri")" == "$previous/niri" ]] || fail 'prior Niri link was not backed up'
+[[ "$(cat "$BACKUP_DIR/.config/niri/config.kdl")" == 'original backup' ]] || fail 'retry replaced original backup'
+mapfile -t niri_backups < <(find "$BACKUP_DIR/.config" -type l -lname "$previous/niri")
+[[ "${#niri_backups[@]}" -eq 1 ]] || fail 'retry did not retain exactly one backup of the prior Niri link'
+[[ "$(readlink "$BACKUP_DIR/.local/share/applications/chatgpt.desktop")" == "$previous/missing-desktop" ]] ||
+    fail 'retry did not back up the dangling desktop link'
 niri validate -c "$HOME/.config/niri/config.kdl"
+
+export HOME="$scratch/partial-move-home"
+BACKUP_DIR="$scratch/partial-move-backup"
+mkdir -- "$HOME"
+printf 'original\n' >"$HOME/starship.toml"
+# Model a move that fails after creating a partial copy on a separate filesystem.
+mv() {
+    printf 'partial\n' >"${!#}"
+    return 1
+}
+if output="$(dotfiles_transaction backup_and_copy "$DOTFILES_DIR/starship.toml" "$HOME/starship.toml" 2>&1)"; then
+    fail 'activation reported success after an incomplete backup move'
+fi
+unset -f mv
+[[ "$output" == *'Preserving'* && "$(cat "$HOME/starship.toml")" == 'original' &&
+    "$(cat "$BACKUP_DIR/starship.toml")" == 'partial' ]] || fail 'incomplete move replaced the original'
 
 export HOME="$scratch/fallback-home"
 export XDG_CONFIG_HOME="$HOME/.config"
 DOTFILES_DIR="$scratch/fallback"
 BACKUP_DIR="$scratch/fallback-backup"
 WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
+mkdir -- "$HOME"
 activate_dotfiles
 [[ -f "$HOME/.config/niri/config.kdl" ]] || fail 'minimal config was not activated'
 niri validate -c "$HOME/.config/niri/config.kdl"

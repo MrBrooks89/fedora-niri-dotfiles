@@ -53,6 +53,7 @@ fi
 source "$repo_dir/bootstrap/dotfiles-checkout.sh"
 install_home="$HOME"
 export HOME="$scratch/home"
+mkdir -- "$HOME"
 BACKUP_DIR="$HOME/backup"
 DOTFILES_REPO=./source
 DOTFILES_BRANCH=main
@@ -62,7 +63,7 @@ resolve_dotfiles_checkout
 selection="$(report_dotfiles_checkout)"
 [[ "$preview" == *"$selection"* ]] || fail 'preview and install disagree'
 prepare_dotfiles_checkout
-backup_and_link "$DOTFILES_DIR/config" "$HOME/.config/workstation"
+dotfiles_transaction backup_and_link "$DOTFILES_DIR/config" "$HOME/.config/workstation"
 [[ "$(readlink -f -- "$HOME/.config/workstation")" == "$scratch/$EXTERNAL_DOTFILES_DIR/config" ]] ||
     fail 'generated link did not resolve to the selected checkout'
 

@@ -97,13 +97,88 @@ prepare_dotfiles_checkout() {
     fi
 }
 
+# Keep the journal and traps scoped to one activation.
+dotfiles_transaction() (
+    local lock_fd
+    # Helpers share this journal. Each entry is a target, backup path, and phase.
+    local -a journal=() created_dirs=()
+    # Lock the home directory itself, so failed validation leaves no lockfile.
+    exec {lock_fd}<"$HOME" || return
+    if ! flock -n "$lock_fd"; then
+        printf 'ERROR: Could not acquire dotfiles activation lock for %s.\n' "$HOME" >&2
+        return 1
+    fi
+    trap 'rollback_dotfiles "$?"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    "$@"
+)
+
+rollback_dotfiles() {
+    local status="$1" index target backup
+    (( status != 0 )) || return 0
+    trap '' INT TERM
+    printf 'ERROR: Dotfiles activation failed; restoring previous targets.\n' >&2
+    for ((index = ${#journal[@]} - 3; index >= 0; index -= 3)); do
+        target="${journal[index]}"
+        backup="${journal[index + 1]}"
+        if [[ -n "$backup" ]]; then
+            [[ -e "$backup" || -L "$backup" ]] || continue
+            # A failed cross-filesystem move can leave a copy and the original.
+            if [[ "${journal[index + 2]}" == pending && ( -e "$target" || -L "$target" ) ]]; then
+                printf 'ERROR: Preserving %s and its backup at %s\n' "$target" "$backup" >&2
+                continue
+            fi
+        fi
+        if ! rm -f -- "$target"; then
+            printf 'ERROR: Could not remove failed activation target: %s\n' "$target" >&2
+        elif [[ -n "$backup" ]] && ! mv -T -- "$backup" "$target"; then
+            printf 'ERROR: Could not restore %s; backup remains at %s\n' "$target" "$backup" >&2
+        fi
+    done
+    for ((index = ${#created_dirs[@]} - 1; index >= 0; index--)); do
+        # Keep any directories that still contain a backup or other files.
+        rmdir -- "${created_dirs[index]}" 2>/dev/null || true
+    done
+    return "$status"
+}
+
+make_dotfiles_directory() {
+    local directory="$1"
+    [[ -d "$directory" ]] && return 0
+    make_dotfiles_directory "$(dirname -- "$directory")" || return
+    mkdir -- "$directory" || return
+    created_dirs+=("$directory")
+}
+
+backup_dotfiles_target() {
+    local target="$1" backup="" backup_parent relative
+    make_dotfiles_directory "$(dirname -- "$target")" || return
+    if [[ -e "$target" || -L "$target" ]]; then
+        relative="${target#$HOME/}"
+        backup="$BACKUP_DIR/$relative"
+        backup_parent="$(dirname -- "$backup")"
+        make_dotfiles_directory "$backup_parent" || return
+        if [[ -e "$backup" || -L "$backup" ]]; then
+            backup_parent="$(mktemp -d -- "$backup_parent/.activation-XXXXXX")" || return
+            created_dirs+=("$backup_parent")
+            backup="$backup_parent/${target##*/}"
+        fi
+    fi
+
+    journal+=("$target" "$backup" pending)
+    if [[ -n "$backup" ]]; then
+        mv -T -- "$target" "$backup" || return
+        echo "    backed up: $target -> $backup"
+    fi
+    journal[${#journal[@]}-1]=ready
+}
+
 backup_and_link() {
     local source="$1"
     local target="$2"
 
     [[ -e "$source" || -L "$source" ]] || return 0
-
-    mkdir -p "$(dirname "$target")"
 
     if [[ -L "$target" ]]; then
         local current desired
@@ -116,13 +191,7 @@ backup_and_link() {
         fi
     fi
 
-    if [[ -e "$target" || -L "$target" ]]; then
-        local relative="${target#$HOME/}"
-        mkdir -p "$BACKUP_DIR/$(dirname "$relative")"
-        mv "$target" "$BACKUP_DIR/$relative"
-        echo "    backed up: $target -> $BACKUP_DIR/$relative"
-    fi
-
-    ln -s "$source" "$target"
+    backup_dotfiles_target "$target" || return
+    ln -sT -- "$source" "$target" || return
     echo "    linked: $target -> $source"
 }
