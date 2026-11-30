@@ -140,22 +140,7 @@ subject to the builder/publisher workflow above; reviewers do not publish or mer
 
 ## Validation
 
-Run checks relevant to the files changed:
-
-```bash
-bash -n bootstrap-fedora44-niri-v3.sh
-bash -n install-noctalia-greeter.sh
-bash -n configure-noctalia-greeter.sh
-bash -n noctalia/plugins/command-center/dispatch-action.sh
-bash -n noctalia/plugins/command-center/capture-tools.sh
-bash -n noctalia/plugins/command-center/list-applications.sh
-noctalia plugins lint noctalia/plugins/command-center
-niri validate -c niri/config.kdl
-noctalia config validate noctalia/config.toml
-python3 -c 'import json; json.load(open("noctalia/palettes/DraculaMrBrooks.json"))'
-git diff --check
-```
-
-If a validator is unavailable, report that clearly and still run the remaining
-static checks. For bootstrap changes, also confirm `--help` parses without
-performing installation.
+Run `bun validation/validate.ts` from the repository root before commit or
+handoff. CI uses the same inventory. See [Validation](README.md#validation)
+for prerequisites and how to select a different contribution base. Report any
+skipped checks with the validation results.

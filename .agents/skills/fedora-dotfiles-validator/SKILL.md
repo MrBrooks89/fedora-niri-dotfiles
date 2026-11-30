@@ -12,11 +12,8 @@ the live workstation.
 
 ## Validation method
 
-- Run `git diff --check` for every change set.
-- Run the file-specific commands listed in `AGENTS.md`, including shell syntax,
-  Niri, Noctalia, plugin, and JSON checks when their inputs changed.
-- For bootstrap changes, also run its `--help` path and confirm that it exits
-  without installation or other workstation changes.
+- Run the shared validation command from `AGENTS.md` and report any skipped
+  checks with their prerequisites.
 - Inspect the diff for credentials, logs, machine-specific paths, generated
   theme outputs, and unrelated edits.
 - Treat an unavailable validator as a limitation, not permission to install it.

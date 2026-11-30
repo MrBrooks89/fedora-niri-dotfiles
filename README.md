@@ -20,6 +20,16 @@ Noctalia Greeter
     Noctalia
 ```
 
+## Validation
+
+Run the same check inventory as CI from the repository root with
+`bun validation/validate.ts`. It checks the contribution against
+`origin/main` and also checks uncommitted changes. For a different base,
+pass `--base <ref>`. The runner reports skipped checks and exits nonzero if
+a check fails. Install Zsh, GLib's `gio`, Desktop File Utils, and Luau to
+enable their regression suites. Set `LUAU_BIN` if your Luau binary uses a different path. Niri and
+Noctalia validators run when their binaries are available.
+
 ## Repository layout
 
 Expected layout:
