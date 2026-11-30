@@ -14,7 +14,10 @@ setopt INC_APPEND_HISTORY
 export PATH="$HOME/go/bin:$PATH"
 
 # Aliases
-alias dotfiles='/usr/bin/git --git-dir=$HOME/.dotfiles/ --work-tree=$HOME'
+# Bootstrap links this file to the selected checkout.
+typeset _fedora_niri_checkout=${${(%):-%N}:A:h}
+alias dotfiles="/usr/bin/git -C ${(q)_fedora_niri_checkout}"
+unset _fedora_niri_checkout
 #alias cat="bat"
 alias ll="eza -al --icons"
 alias ls="eza -a --icons"
@@ -41,11 +44,6 @@ export PATH="$HOME/.local/bin:$PATH"
 
 # Bootstrap installs Starship in ~/.local/bin for login and non-login shells.
 eval "$(starship init zsh)"
-
-# Route plain `herdr` from this canonical checkout to its dedicated persistent
-# session. All arguments and all other directories retain upstream behavior.
-typeset _fedora_niri_zshrc_source=${${(%):-%N}:A}
-unset _fedora_niri_zshrc_source
 
 # opencode
 export PATH="$HOME/.opencode/bin:$PATH"
