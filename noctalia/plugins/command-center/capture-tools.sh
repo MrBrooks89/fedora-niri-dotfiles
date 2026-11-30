@@ -108,7 +108,7 @@ pick_color() {
     notify "Color copied" "$hex"
 }
 
-ocr_region() {
+ocr_region() (
     local image text
     if ! command -v tesseract >/dev/null 2>&1; then
         notify "OCR unavailable" "Install it with: sudo dnf install tesseract"
@@ -116,12 +116,14 @@ ocr_region() {
     fi
 
     image=$(mktemp --suffix=.png)
+    trap 'rm -f -- "$image"' EXIT
     if ! capture_image region "$image"; then
-        rm -f "$image"
-        return
+        return 0
     fi
-    text=$(tesseract "$image" stdout -l eng 2>/dev/null)
-    rm -f "$image"
+    if ! text=$(tesseract "$image" stdout -l eng 2>/dev/null); then
+        notify "OCR failed" "Tesseract could not read the selected region. Try again or check that its English language data is installed."
+        return 1
+    fi
 
     if [[ -z "$text" ]]; then
         notify "No text found" "Try selecting a clearer or larger region."
@@ -130,7 +132,7 @@ ocr_region() {
 
     printf '%s' "$text" | wl-copy
     notify "Text copied" "OCR result is ready to paste."
-}
+)
 
 case "${1:-}" in
     screenshot) screenshot "${2:-region}" "${3:-save}" ;;
