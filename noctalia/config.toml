@@ -68,7 +68,7 @@ reserve_space = true
 layer = "top"
 thickness = 34
 background_opacity = 0.0
-border = "outline"
+border = "outline_variant"
 border_width = 0.0
 shadow = true
 radius = 12
@@ -87,11 +87,11 @@ font_family = "JetBrainsMono Nerd Font"
 
 # Capsule Settings
 capsule = true
-capsule_fill = "surface_variant"
+capsule_fill = "surface_container"
 capsule_thickness = 0.76
 capsule_radius = 8.0
 capsule_opacity = 0.8
-capsule_border = "outline"
+capsule_border = "outline_variant"
 
 start = ["cpu", "media"]
 center = ["workspaces"]
@@ -174,7 +174,7 @@ enabled = true
 directory = "~/Pictures/Wallpapers"
 fill_mode = "crop"
 fill_color = "#000000"
-transition = ["fade", "disc", "stripes", "wipe", "pixelate", "honeycomb"]
+transition = ["fade", "disc", "stripes", "wipe", "honeycomb"]
 transition_duration = 1500
 edge_smoothness = 0.05
 transition_on_startup = true
