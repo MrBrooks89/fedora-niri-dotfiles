@@ -64,6 +64,9 @@ jobs:
       - name: Screenshot save collisions
         run: bash noctalia/plugins/command-center/tests/test-capture-saves.sh
 
+      - name: Screenshot OCR cleanup
+        run: bash noctalia/plugins/command-center/tests/test-capture-ocr.sh
+
       # niri validate and noctalia config validate require the niri and
       # noctalia binaries, which are not available on ubuntu runners. They
       # remain host-side checks per AGENTS.md; this job covers everything
