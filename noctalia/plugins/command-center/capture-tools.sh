@@ -12,6 +12,20 @@ new_path() {
     printf '%s/Screenshot %(%Y-%m-%d %H-%M-%S)T.png' "$screenshot_dir" -1
 }
 
+save_screenshot() {
+    local image="$1"
+    local base destination
+    base=$(new_path)
+    destination=$(mktemp -- "${base%.png}.XXXXXX.png") || return
+
+    # Write to the reserved file so simultaneous saves cannot reuse its path.
+    if ! cat -- "$image" >"$destination" || ! chmod 0644 -- "$destination"; then
+        rm -f -- "$destination"
+        return 1
+    fi
+    printf '%s\n' "$destination"
+}
+
 capture_image() {
     local source="$1"
     local output="$2"
@@ -49,8 +63,7 @@ finish_screenshot() {
             notify "Screenshot copied" "The image is ready to paste."
             ;;
         save)
-            destination=$(new_path)
-            install -m 0644 "$image" "$destination"
+            destination=$(save_screenshot "$image") || return
             notify "Screenshot saved" "$destination"
             ;;
         annotate)
@@ -63,8 +76,7 @@ finish_screenshot() {
                 --floating-hack
             ;;
         open)
-            destination=$(new_path)
-            install -m 0644 "$image" "$destination"
+            destination=$(save_screenshot "$image") || return
             xdg-open "$destination" >/dev/null 2>&1 &
             ;;
         *)
@@ -74,19 +86,18 @@ finish_screenshot() {
     esac
 }
 
-screenshot() {
+screenshot() (
     local source="$1"
     local action="${2:-save}"
     local image
     image=$(mktemp --suffix=.png)
+    trap 'rm -f -- "$image"' EXIT
 
     if ! capture_image "$source" "$image"; then
-        rm -f "$image"
-        return
+        return 0
     fi
     finish_screenshot "$image" "$action"
-    rm -f "$image"
-}
+)
 
 pick_color() {
     local geometry red green blue hex
