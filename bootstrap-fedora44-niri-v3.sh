@@ -651,6 +651,7 @@ fi
 
 if [[ ! -e "$HOME/.zshrc" ]]; then
     cat > "$HOME/.zshrc" <<'EOF'
+export PATH="$HOME/.local/bin:$PATH"
 eval "$(starship init zsh)"
 EOF
 elif ! grep -Fq 'starship init zsh' "$HOME/.zshrc"; then
