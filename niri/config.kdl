@@ -253,6 +253,8 @@ binds {
     Mod+A hotkey-overlay-title="Open OpenAI Codex" { spawn-sh "mkdir -p \"$HOME/Work\" && kitty --class org.openai.codex --directory \"$HOME/Work\" codex"; }
     Mod+G hotkey-overlay-title="Open ChatGPT" { spawn "chatgpt" "--ozone-platform=wayland"; }
     Mod+Space hotkey-overlay-title="Command Center: Noctalia" { spawn "noctalia" "msg" "panel-toggle" "mrbrooks/command-center:panel"; }
+    Mod+F9 repeat=false hotkey-overlay-title="Recording: Start or Stop" { spawn "noctalia" "msg" "plugin" "mrbrooks/screen_recorder:service" "all" "toggle"; }
+    Mod+F10 repeat=false hotkey-overlay-title="Recording: Pause or Resume" { spawn "noctalia" "msg" "plugin" "mrbrooks/screen_recorder:service" "all" "pause-toggle"; }
     Mod+D hotkey-overlay-title="Calculator: Noctalia" { spawn "noctalia" "msg" "panel-toggle" "launcher" "/calc"; }
     Mod+Shift+D hotkey-overlay-title="Emoji Picker: Noctalia" { spawn "noctalia" "msg" "panel-toggle" "launcher" "/emo"; }
     Mod+Ctrl+Shift+Space hotkey-overlay-title="Theme Settings: Noctalia" { spawn "noctalia" "msg" "settings-open" "theme"; }

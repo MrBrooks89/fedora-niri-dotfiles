@@ -41,7 +41,8 @@ case "${1:-}" in
     "Capture › Focused Output Screenshot") "$capture_tools" screenshot output ;;
     "Capture › All Outputs Screenshot") "$capture_tools" screenshot all ;;
     "Capture › Annotate Region") "$capture_tools" screenshot region annotate ;;
-    "Capture › Screen Recorder") noctalia msg plugin noctalia/screen_recorder:service all toggle ;;
+    "Capture › Screen Recorder") noctalia msg plugin mrbrooks/screen_recorder:service all toggle ;;
+    "Capture › Pause / Resume Recording") noctalia msg plugin mrbrooks/screen_recorder:service all pause-toggle ;;
     "Capture › Color Picker") "$capture_tools" color ;;
     "Capture › OCR Region to Clipboard") "$capture_tools" ocr ;;
     "Capture › Open Screenshots Folder") "$capture_tools" open-folder ;;

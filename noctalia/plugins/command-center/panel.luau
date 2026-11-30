@@ -46,6 +46,7 @@ local actions = {
     { id = "all-outputs", category = "capture", title = "All Outputs Screenshot", glyph = "devices", dispatch = "Capture › All Outputs Screenshot" },
     { id = "annotate", category = "capture", title = "Annotate Region", glyph = "pencil", dispatch = "Capture › Annotate Region" },
     { id = "record", category = "capture", title = "Screen Recorder", glyph = "video", dispatch = "Capture › Screen Recorder" },
+    { id = "pause-recording", category = "capture", title = "Pause / Resume Recording", glyph = "player-pause", dispatch = "Capture › Pause / Resume Recording" },
     { id = "color", category = "capture", title = "Color Picker", glyph = "color-picker", dispatch = "Capture › Color Picker" },
     { id = "ocr", category = "capture", title = "OCR Region to Clipboard", glyph = "text-scan-2", dispatch = "Capture › OCR Region to Clipboard" },
     { id = "screenshots", category = "capture", title = "Open Screenshots Folder", glyph = "folder", dispatch = "Capture › Open Screenshots Folder" },
