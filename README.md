@@ -732,8 +732,9 @@ The capture implementation uses Niri for the focused window/output and
 Grim/Slurp for regions or all outputs. Satty handles annotation, `wl-copy`
 handles clipboard output, and Tesseract handles OCR.
 
-`Mod+S` remains a lightweight region-to-Satty shortcut implemented by
-`niri/screenshot.sh`. The underlying stack is:
+`Mod+S` opens the same region-to-Satty flow as **Capture → Annotate Region**.
+Both save to unique paths in the Screenshots folder and clean up when canceled.
+The underlying stack is:
 
 ```text
 slurp → grim → Satty
