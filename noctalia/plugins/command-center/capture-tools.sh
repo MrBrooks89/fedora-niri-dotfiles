@@ -8,15 +8,16 @@ notify() {
     notify-send --app-name="Capture Tools" "$1" "${2:-}"
 }
 
-new_path() {
-    printf '%s/Screenshot %(%Y-%m-%d %H-%M-%S)T.png' "$screenshot_dir" -1
+reserve_destination() {
+    local stem
+    stem=$(printf '%s/Screenshot %(%Y-%m-%d %H-%M-%S)T' "$screenshot_dir" -1)
+    mktemp -- "$stem.XXXXXX.png"
 }
 
 save_screenshot() {
     local image="$1"
-    local base destination
-    base=$(new_path)
-    destination=$(mktemp -- "${base%.png}.XXXXXX.png") || return
+    local destination
+    destination=$(reserve_destination) || return
 
     # Write to the reserved file so simultaneous saves cannot reuse its path.
     if ! cat -- "$image" >"$destination" || ! chmod 0644 -- "$destination"; then
@@ -25,6 +26,19 @@ save_screenshot() {
     fi
     printf '%s\n' "$destination"
 }
+
+annotate_screenshot() (
+    local image="$1" destination
+    destination=$(reserve_destination) || return
+    # Satty writes into the reservation only when the user saves.
+    trap 'if [[ ! -s "$destination" ]]; then rm -f -- "$destination"; fi' EXIT
+    satty \
+        --filename "$image" \
+        --output-filename "${destination//%/%%}" \
+        --copy-command wl-copy \
+        --no-window-decoration \
+        --floating-hack
+)
 
 capture_image() {
     local source="$1"
@@ -67,13 +81,7 @@ finish_screenshot() {
             notify "Screenshot saved" "$destination"
             ;;
         annotate)
-            destination=$(new_path)
-            satty \
-                --filename "$image" \
-                --output-filename "$destination" \
-                --copy-command wl-copy \
-                --no-window-decoration \
-                --floating-hack
+            annotate_screenshot "$image"
             ;;
         open)
             destination=$(save_screenshot "$image") || return

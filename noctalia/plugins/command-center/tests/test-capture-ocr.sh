@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-capture="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/capture-tools.sh"
+plugin_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 export XDG_PICTURES_DIR="$scratch/Pictures"
+export HOME="$scratch/home"
 export TMPDIR="$scratch/tmp"
 export PATH="$scratch/bin:$PATH"
 export CLIPBOARD_FILE="$scratch/clipboard"
 export NOTIFICATION_FILE="$scratch/notification"
 mkdir -p "$TMPDIR" "$scratch/bin"
+mkdir -p "$HOME/.config/noctalia/plugins"
+ln -s "$plugin_dir" "$HOME/.config/noctalia/plugins/command-center"
 
 cat >"$scratch/bin/slurp" <<'EOF'
 #!/bin/bash
@@ -45,9 +48,13 @@ assert_image_removed() {
     (( ${#files[@]} == 0 )) || fail 'temporary image was left behind'
 }
 
-shopt -s nullglob
+capture_ocr() {
+    bash "$plugin_dir/dispatch-action.sh" 'Capture › OCR Region to Clipboard'
+}
+
+shopt -s nullglob dotglob
 printf 'previous clipboard' >"$CLIPBOARD_FILE"
-if OCR_TEXT='partial output' OCR_EXIT=1 bash "$capture" ocr; then
+if OCR_TEXT='partial output' OCR_EXIT=1 capture_ocr; then
     fail 'OCR failure returned success'
 fi
 assert_image_removed
@@ -57,12 +64,12 @@ if ! grep -q '^OCR failed$' "$NOTIFICATION_FILE" ||
     fail 'OCR failure did not explain what failed'
 fi
 
-OCR_TEXT='recognized text' OCR_EXIT=0 bash "$capture" ocr
+OCR_TEXT='recognized text' OCR_EXIT=0 capture_ocr
 assert_image_removed
 [[ "$(cat "$CLIPBOARD_FILE")" == 'recognized text' ]] || fail 'successful OCR did not copy its result'
 grep -q '^Text copied$' "$NOTIFICATION_FILE" || fail 'successful OCR did not report the copy'
 
-OCR_TEXT='' OCR_EXIT=0 bash "$capture" ocr
+OCR_TEXT='' OCR_EXIT=0 capture_ocr
 assert_image_removed
 [[ "$(cat "$CLIPBOARD_FILE")" == 'recognized text' ]] || fail 'empty OCR result changed the clipboard'
 grep -q '^No text found$' "$NOTIFICATION_FILE" || fail 'empty OCR result was not reported'
