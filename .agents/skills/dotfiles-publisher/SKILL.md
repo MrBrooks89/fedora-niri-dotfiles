@@ -20,11 +20,9 @@ repair code; if anything fails or looks wrong, you stop and report.
    the handoff branch, the handoff commits are present on it, and the working
    tree contains no changes beyond the untracked `HANDOFF.md` itself. Report
    and stop on any mismatch.
-3. Run every check from `AGENTS.md` relevant to the handoff's changed files,
-   including the host-only validators the builder could not run (`niri
-   validate`, `noctalia config validate`, `noctalia plugins lint`) plus the
-   static checks (`bash -n`, `git diff --check`, JSON parsing). Report each
-   check as passed, failed, or unavailable with concise evidence.
+3. Run the shared validation command from `AGENTS.md`. Report each check as
+   passed, failed, or unavailable, including any host validators the builder
+   could not run.
 4. Stop on the first failure. Report the failure evidence to the user and do
    not push, open a PR, or attempt a fix. A failed validation ends the run.
 5. Inspect the final diff for credentials, logs, machine-specific paths,
