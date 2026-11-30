@@ -23,14 +23,15 @@ local function applyStatus(status)
     replaying = table.find(REPLAY_STATES, st) ~= nil
 
     shortcut.setLabel(
-        if st == "paused" then noctalia.tr("shortcut.paused")
+        if st == "stopping" then noctalia.tr("shortcut.stopping")
+        elseif st == "paused" then noctalia.tr("shortcut.paused")
         elseif recording then noctalia.tr("shortcut.recording")
         elseif replaying then noctalia.tr("shortcut.replay-buffer")
         else noctalia.tr("shortcut.record-screen")
     )
-    shortcut.setIcon(if st == "paused" then "player-pause" else "video", "video-off")
-    shortcut.setActive(recording or replaying)
-    shortcut.setEnabled(available)
+    shortcut.setIcon(if st == "stopping" then "hourglass" elseif st == "paused" then "player-pause" else "video", "video-off")
+    shortcut.setActive(recording or replaying or st == "stopping")
+    shortcut.setEnabled(available and st ~= "stopping")
 end
 
 -- Reflect whatever the recorder last published, then track live changes.

@@ -10,7 +10,7 @@
 --   Right click  - toggle replay buffer, or save replay (when one is running)
 --   Middle click - save replay buffer
 
-local state = "idle" -- idle | pending | recording | paused | replay_pending | replaying
+local state = "idle" -- idle | pending | recording | paused | stopping | replay_pending | replaying
 local available = false
 local RECORDING_STATES = { "recording", "paused", "pending" }
 local REPLAY_STATES = { "replaying", "replay_pending" }
@@ -55,6 +55,11 @@ local function applyStatus(status)
         barWidget.setGlyph("player-pause")
         barWidget.setGlyphColor("tertiary")
         barWidget.setColor("tertiary")
+        barWidget.setVisible(true)
+    elseif state == "stopping" then
+        barWidget.setGlyph("hourglass")
+        barWidget.setGlyphColor("primary")
+        barWidget.setColor("primary")
         barWidget.setVisible(true)
     elseif table.find(PENDING_STATES, state) then
         barWidget.setGlyph(glyphFor("glyph_pending", "video"))

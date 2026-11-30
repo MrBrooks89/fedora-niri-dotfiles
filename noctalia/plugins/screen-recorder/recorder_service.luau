@@ -13,7 +13,7 @@ noctalia.setUpdateInterval(250)
 local CHECK_TICKS = 8 -- 8 * 250ms = 2s between process checks
 local PENDING_TICKS = 8
 
-local state = "idle" -- idle | pending | recording | paused | replay_pending | replaying
+local state = "idle" -- idle | pending | recording | paused | stopping | replay_pending | replaying
 local RECORDING_STATES = { "recording", "paused", "pending" }
 local REPLAY_STATES = { "replaying", "replay_pending" }
 local FLATPAK_APP = "com.dec05eba.gpu_screen_recorder"
@@ -21,6 +21,9 @@ local IPC_DIRECTORY = "noctalia-recorder"
 local recordingSocket = nil
 local pauseRequestPending = false
 local outputPath = ""
+local recordingCompletionPath = nil
+local stoppingWasActive = false
+local stopSignalQueued = false
 local isAvailable = false
 local tickCount = 0
 -- tickCount when the current start began; the pending verdict waits a full
@@ -143,17 +146,25 @@ local function setState(nextState)
     state = nextState
     stateGeneration += 1
     if nextState == "idle" then
+        if recordingCompletionPath then
+            noctalia.removeFile(recordingCompletionPath)
+            recordingCompletionPath = nil
+        end
         regionGeometry = nil
         recordingSocket = nil
         pauseRequestPending = false
+        outputPath = ""
+        stoppingWasActive = false
+        stopSignalQueued = false
     end
     updateRegionOverlay()
 end
 
-local function detectProcessStateAsync(callback)
-    local pending = 6
+local function detectProcessStateAsync(callback, stoppingPath)
+    local pending = if stoppingPath then 2 else 6
     local isReplaying = false
     local isRecording = false
+    local incomplete = false
 
     local function finish(kind, matched)
         if matched then
@@ -167,7 +178,7 @@ local function detectProcessStateAsync(callback)
         pending -= 1
         if pending > 0 then return end
 
-        callback(if isReplaying then "replaying" elseif isRecording then "recording" else nil)
+        callback(if isReplaying then "replaying" elseif isRecording then "recording" elseif incomplete then "unknown" else nil)
     end
 
     local function queue(kind, name, token)
@@ -175,8 +186,15 @@ local function detectProcessStateAsync(callback)
             finish(kind, matched)
         end, name, token)
         if not ok then
+            incomplete = true
             finish(kind, false)
         end
+    end
+
+    if stoppingPath then
+        queue("recording", "gpu-screen-recorder", stoppingPath)
+        queue("recording", FLATPAK_APP, stoppingPath)
+        return
     end
 
     queue("replaying", "gpu-screen-recorder", " -r ")
@@ -214,49 +232,69 @@ local function copyToClipboard(path)
 end
 
 local function shellQuote(value)
-    return "'" .. value:gsub("'", [["'"']]) .. "'"
+    return "'" .. value:gsub("'", [=['"'"']=]) .. "'"
 end
 
 -- Match the executable at the start of argv, including absolute native, Nix and
 -- Flatpak paths. Anchoring also keeps the signal command from matching its shell.
-local function signalRecorder(signal, replayOnly, forceAfterDelay)
+local function signalRecorder(signal, replayOnly, forceAfterDelay, recordingPath, callback)
     local pattern = "^([^ ]*/)?(gpu-screen-recorder|com[.]dec05eba[.]gpu_screen_recorder)"
         .. (if replayOnly then " (.* )?-r " else "( |$)")
 
-    local cmd = `pids=$(pgrep -f -- {shellQuote(pattern)}) || exit 0\nkill -s {signal} $pids 2>/dev/null || true`
+    local cmd = `pids=$(pgrep -f -- {shellQuote(pattern)}) || exit 1`
+    if recordingPath and recordingPath ~= "" then
+        cmd ..= `\nresult=1\nfor pid in $pids; do\n  if grep -zFxq -- {shellQuote(recordingPath)} "/proc/$pid/cmdline" && kill -s {signal} "$pid" 2>/dev/null; then\n    result=0\n  fi\ndone\nexit "$result"`
+    else
+        cmd ..= `\nkill -s {signal} $pids 2>/dev/null`
+    end
     if forceAfterDelay then
         -- Snapshot before stopping: a capture started during the grace period
         -- must not be killed by a later command-line match.
         cmd ..= "\nsleep 3\nkill -s KILL $pids 2>/dev/null || true"
     end
-    noctalia.runAsync(cmd)
+    if callback then
+        return noctalia.runAsync(cmd, callback)
+    end
+    return noctalia.runAsync(cmd)
 end
 
--- notifyIfMissing: when the recorder ended on its own (not a user stop) and no
--- output file exists, gpu-screen-recorder died early - surface its captured output.
-local function notifyRecordingSavedIfPresent(notifyIfMissing)
+local function requestRecordingStop()
+    if stopSignalQueued then return end
+    local generation = stateGeneration
+    stopSignalQueued = true
+    if not signalRecorder("INT", false, false, outputPath, function(result)
+        if generation == stateGeneration and result.exitCode ~= 0 then
+            stopSignalQueued = false
+        end
+    end) then
+        stopSignalQueued = false
+    end
+end
+
+-- Check the output only when the recording process has exited.
+local function finishRecording(notifyIfMissing)
     local savedPath = outputPath
+    setState("idle")
     if savedPath == "" then return end
 
-    noctalia.runAsync(`sleep 0.5; test -s {shellQuote(savedPath)}`, function(result)
-        if result.exitCode ~= 0 then
-            if notifyIfMissing then
-                if portalCaptureCancelled() then
-                    log("target selection cancelled by user, no output file, return to idle")
-                    return
-                end
-                logGsrTail("recording stopped early with no output file")
-                noctalia.notifyError(noctalia.tr("notify.recording-failed"), noctalia.tr("notify.recording-stopped-early"))
+    local info = noctalia.fileInfo(savedPath)
+    if info == nil or info.isDir or info.size <= 0 then
+        if notifyIfMissing then
+            if portalCaptureCancelled() then
+                log("target selection cancelled by user, no output file, return to idle")
+                return
             end
-            return
+            logGsrTail("recording stopped early with no output file")
+            noctalia.notifyError(noctalia.tr("notify.recording-failed"), noctalia.tr("notify.recording-stopped-early"))
         end
+        return
+    end
 
-        log(`recording saved: {savedPath}`)
-        noctalia.notify(noctalia.tr("notify.recording-saved"), savedPath)
-        if cfg("copy_to_clipboard") then
-            copyToClipboard(savedPath)
-        end
-    end)
+    log(`recording saved: {savedPath}`)
+    noctalia.notify(noctalia.tr("notify.recording-saved"), savedPath)
+    if cfg("copy_to_clipboard") then
+        copyToClipboard(savedPath)
+    end
 end
 
 -- ── Command builders ─────────────────────────────────────────────────────
@@ -412,8 +450,15 @@ local function buildRecordCommand(focusedOutputName, sourceOverride)
     local dir = outputDirectory()
 
     local pattern = cfg("filename_pattern")
-    local filename = `{noctalia.formatTime(pattern)}.mp4`
-    outputPath = `{dir}{filename}`
+    local stem = `{dir}{noctalia.formatTime(pattern)}`
+    outputPath = `{stem}.mp4`
+    if noctalia.fileExists(outputPath) then
+        local suffix = noctalia.nowMs()
+        repeat
+            outputPath = `{stem}-{suffix}.mp4`
+            suffix += 1
+        until not noctalia.fileExists(outputPath)
+    end
 
     local fm = cfg("frame_rate_mode")
     local fps = cfg("frame_rate")
@@ -435,12 +480,12 @@ local function buildRecordCommand(focusedOutputName, sourceOverride)
     local scriptFlag = buildSaveScriptFlag()
 
     local regionFlag = if source == "region" and regionGeometry ~= nil then `-region {regionGeometry}` else ""
-    local flags = `-w {source} {regionFlag} -fm {fm} -f {fps} -k {codec} {encoderFlag} {audioFlags} {bitrateFlags} -cursor {cursor} -cr {cr} {resFlag} {scriptFlag} {restore} -v no -o "{outputPath}"`
+    local flags = `-w {source} {regionFlag} -fm {fm} -f {fps} -k {codec} {encoderFlag} {audioFlags} {bitrateFlags} -cursor {cursor} -cr {cr} {resFlag} {scriptFlag} {restore} -v no -o {shellQuote(outputPath)}`
 
     log(`starting recording: mode={selectedVideoSource(sourceOverride)} target={source} output={outputPath} flags=[{flags}]`)
 
-    local header = `printf '=== gpu-screen-recorder recording %s ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "{logFile}"`
-    flags ..= ` >> "{logFile}" 2>&1`
+    local header = `printf '=== gpu-screen-recorder recording %s ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" > {shellQuote(logFile)}`
+    flags ..= ` >> {shellQuote(logFile)} 2>&1`
 
     local runtimeDir = noctalia.getenv("XDG_RUNTIME_DIR")
     if runtimeDir == nil or runtimeDir == "" or not noctalia.mkdirAll(`{runtimeDir}/{IPC_DIRECTORY}`) then
@@ -549,8 +594,9 @@ local function startRecording(focusedOutputName, sourceOverride)
     pendingSince = tickCount
     updateDisplay()
 
+    local generation = stateGeneration
     checkPortalsIfNeededAsync(sourceOverride, function(portalAvailable)
-        if (state :: string) ~= "pending" then return end -- cast: state is widened, not the "idle" the analyzer narrows it to
+        if generation ~= stateGeneration then return end
 
         if not portalAvailable then
             setState("idle")
@@ -568,7 +614,12 @@ local function startRecording(focusedOutputName, sourceOverride)
             return
         end
 
-        if noctalia.runAsync(cmd) then
+        -- The detached launcher marks completion after its own child exits.
+        -- Before that, a missing process can still be a delayed Flatpak launch.
+        recordingCompletionPath = `{logDir}/finished-{noctalia.nowMs()}-{math.random(100000, 999999)}`
+        local marker = shellQuote(recordingCompletionPath)
+        if noctalia.writeFile(recordingCompletionPath, "pending")
+            and noctalia.runAsync(`{cmd}\nprintf done > {marker}`) then
             log("gpu-screen-recorder launched")
         else
             setState("idle")
@@ -583,13 +634,17 @@ local function stopRecording()
     if not table.find(RECORDING_STATES, state) then return end
 
     log("stopping recording (user request)")
-    signalRecorder("INT", false, true)
-
-    if state == "recording" or state == "paused" then
-        notifyRecordingSavedIfPresent()
+    if state == "pending" and outputPath == "" then
+        setState("idle")
+    else
+        stoppingWasActive = state ~= "pending"
+        setState("stopping")
+        -- Leave the encoder time to finish writing the file.
+        if stoppingWasActive then
+            requestRecordingStop()
+        end
     end
-
-    setState("idle")
+    updateDisplay()
 end
 
 local function togglePause()
@@ -723,20 +778,16 @@ end
 -- ── State polling ────────────────────────────────────────────────────────
 
 local function checkProcessState(processState)
-    if state == "pending" then
-        if tickCount - pendingSince >= PENDING_TICKS then
-            if processState == "recording" then
-                log("recording active")
-                setState("recording")
-            elseif portalCaptureCancelled() then
-                log("target selection cancelled by user")
-                setState("idle")
-            else
-                log("recording never started (process not detected)")
-                logGsrTail("recording failed to start")
-                setState("idle")
-                noctalia.notifyError(noctalia.tr("notify.recording-failed"), noctalia.tr("notify.recording-stopped-early"))
-            end
+    if state == "stopping" then
+        if processState == "recording" then
+            requestRecordingStop()
+        elseif not recordingCompletionPath then
+            finishRecording(stoppingWasActive)
+        end
+    elseif state == "pending" then
+        if recordingCompletionPath and processState == "recording" and tickCount - pendingSince >= PENDING_TICKS then
+            log("recording active")
+            setState("recording")
         end
     elseif state == "replay_pending" then
         if tickCount - pendingSince >= PENDING_TICKS then
@@ -755,10 +806,9 @@ local function checkProcessState(processState)
             end
         end
     elseif state == "recording" or state == "paused" then
-        if processState ~= "recording" then
+        if not recordingCompletionPath and processState ~= "recording" then
             log("recording process ended on its own")
-            setState("idle")
-            notifyRecordingSavedIfPresent(true)
+            finishRecording(true)
         end
     elseif state == "replaying" then
         if processState ~= "replaying" then
@@ -776,19 +826,24 @@ local function checkProcessState(processState)
 end
 
 local function requestProcessStateCheck()
+    if recordingCompletionPath and noctalia.readFile(recordingCompletionPath) == "done" then
+        finishRecording(if state == "stopping" then stoppingWasActive else true)
+        updateDisplay()
+        return
+    end
     if processCheckPending then return end
 
     processCheckPending = true
     local generation = stateGeneration
     detectProcessStateAsync(function(processState)
         processCheckPending = false
-        if generation ~= stateGeneration then return end
+        if generation ~= stateGeneration or processState == "unknown" then return end
         if processState ~= nil then
             isAvailable = true
         end
         checkProcessState(processState)
         updateDisplay()
-    end)
+    end, if outputPath ~= "" then outputPath else nil)
 end
 
 -- ── Status publication ─────────────────────────────────────────────────────
@@ -870,7 +925,11 @@ end
 -- service is disabled/reloaded or Noctalia exits. Keep the grace-period fallback
 -- in the detached shell so it can finish after the runtime has gone away.
 function onExit()
-    if state ~= "idle" then
+    if state == "stopping" then
+        if not stopSignalQueued then
+            signalRecorder("INT", false, false, outputPath)
+        end
+    elseif state ~= "idle" then
         log("stopping capture (service exit)")
         signalRecorder("INT", false, true)
     end

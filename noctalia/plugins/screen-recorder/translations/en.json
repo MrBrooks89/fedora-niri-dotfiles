@@ -190,6 +190,7 @@
     "record-screen": "Record Screen",
     "recording": "Recording",
     "paused": "Recording paused",
+    "stopping": "Stopping recording",
     "replay-buffer": "Replay Buffer"
   }
 }
