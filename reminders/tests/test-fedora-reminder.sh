@@ -32,6 +32,22 @@ export PATH="$fake_bin:/usr/bin:/bin"
 
 reminder="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/fedora-reminder"
 
+for duration in 18446744073709551617s 31536001s 525601m 8761h 366d; do
+    if "$reminder" add "$duration" "Oversized" >"$test_dir/oversized.out" 2>&1; then
+        printf 'Oversized duration unexpectedly accepted: %s\n' "$duration" >&2
+        exit 1
+    fi
+    grep -Fq 'duration cannot exceed 365 days' "$test_dir/oversized.out"
+done
+[[ ! -e "$XDG_STATE_HOME" && ! -e "$XDG_CONFIG_HOME" && ! -e "$calls" ]]
+
+for duration in 31536000s 525600m 8760h 365d; do
+    "$reminder" add "$duration" "Maximum duration" >"$test_dir/maximum.out"
+    maximum_id="$(sed -n 's/^Created reminder \([^ ]*\) .*/\1/p' "$test_dir/maximum.out")"
+    [[ -f "$XDG_STATE_HOME/fedora-reminders/$maximum_id" ]]
+    "$reminder" cancel "$maximum_id" >/dev/null
+done
+
 "$reminder" add 2m "Test the reminder" >"$test_dir/add.out"
 id="$(sed -n 's/^Created reminder \([^ ]*\) .*/\1/p' "$test_dir/add.out")"
 [[ "$id" =~ ^[0-9]{8}T[0-9]{6}-[0-9]+-[0-9]+$ ]]
