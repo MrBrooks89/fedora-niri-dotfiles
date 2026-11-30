@@ -19,7 +19,8 @@ local fixture = {
     probeAvailable = true,
     launchAvailable = true,
     signalMatches = true,
-    completed = false,
+    completed = {},
+    pendingProbes = {},
     existingPath = nil,
     markerWritable = true,
 }
@@ -47,12 +48,12 @@ local noctalia = {
     tr = function(key) return key end,
     log = function() end,
     readFile = function(path)
-        if path == fixture.marker then return if fixture.completed then "done" else "pending" end
-        return nil
+        return fixture.completed[path]
     end,
     writeFile = function(path, content)
         assert(content == "pending", "invalid completion marker initialization")
         fixture.marker = path
+        fixture.completed[path] = content
         return fixture.markerWritable
     end,
     commandExists = function(name) return name == "gpu-screen-recorder" end,
@@ -63,7 +64,7 @@ local noctalia = {
     end,
     removeFile = function(path)
         assert(path == fixture.marker, "removed an unexpected file")
-        fixture.completed = false
+        fixture.completed[path] = nil
     end,
     state = {
         watch = function() end,
@@ -72,16 +73,27 @@ local noctalia = {
         end,
     },
     processMatches = function(callback, executable, token)
-        if not fixture.probeAvailable then return false end
-        callback(executable == "gpu-screen-recorder" and fixture.activePath ~= nil
-            and (token == " -w " or token == " -o " or token == fixture.activePath))
+        if not fixture.probeAvailable or (fixture.partialProbe and token == " -o ") then return false end
+        local matched = executable == "gpu-screen-recorder" and (
+            (fixture.replayActive and (token == " -r " or token == " -w " or token == " -o "))
+            or (fixture.activePath ~= nil and (token == " -w " or token == " -o " or token == fixture.activePath))
+        )
+        if fixture.deferProbes then
+            table.insert(fixture.pendingProbes, function() callback(matched) end)
+        else
+            callback(matched)
+        end
         return true
     end,
     runAsync = function(command, callback)
         if command:find("kill -s INT", 1, true) then
             if not fixture.launchAvailable then return false end
             assert(not command:find("kill -s KILL", 1, true), "explicit stop killed the encoder")
-            assert(command:find(fixture.loadedPath, 1, true), "stop did not target the active recording")
+            if fixture.externallyStarted then
+                assert(not command:find("/proc/", 1, true), "external stop required a managed output")
+            else
+                assert(command:find(fixture.loadedPath, 1, true), "stop did not target the active recording")
+            end
             if fixture.signalMatches then fixture.stops += 1 end
             if callback then callback({ exitCode = if fixture.signalMatches then 0 else 1 }) end
         elseif command:find("-o", 1, true) then
@@ -139,7 +151,7 @@ fixture.activePath = nil
 fixture.probeAvailable = false
 ticks(8)
 assert(status() == "stopping", "a failed process probe was treated as process exit")
-fixture.completed = true
+fixture.completed[fixture.marker] = "done"
 fixture.probeAvailable = true
 ticks(24)
 assert(status() == "idle", "finished capture did not release the controls")
@@ -166,13 +178,72 @@ fixture.signalMatches = true
 ticks(8)
 assert(fixture.stops == 2 and status() == "stopping", "did not stop a recording that launched late")
 fixture.activePath = nil
-fixture.completed = true
+fixture.completed[fixture.marker] = "done"
 ticks(16)
 assert(status() == "idle" and #fixture.notifications == 1, "cancelled capture was reported saved")
 fixture.markerWritable = false
 onIpc("start")
 assert(fixture.starts == 2 and status() == "idle", "unwritable marker stranded recording startup")
 assert(#fixture.errors == 1, "unwritable marker did not report launch failure")
+fixture.markerWritable = true
+onIpc("start")
+fixture.activePath = fixture.loadedPath
+ticks(16)
+onIpc("stop")
+fixture.deferProbes = true
+ticks(8)
+local oldProbes = fixture.pendingProbes
+assert(#oldProbes > 0, "old process observation was not queued")
+fixture.pendingProbes = {}
+local oldMarker = fixture.marker
+fixture.activePath = nil
+fixture.completed[oldMarker] = "done"
+ticks(8)
+assert(status() == "idle", "completion waited for an outstanding process observation")
+
+onIpc("start")
+fixture.activePath = fixture.loadedPath
+ticks(8)
+assert(#fixture.pendingProbes > 0, "an older observation blocked the new recording's probe")
+local newProbeCount = #fixture.pendingProbes
+for index = #oldProbes, 1, -1 do oldProbes[index]() end
+assert(status() == "pending", "an older observation changed the new recording's status")
+ticks(8)
+assert(#fixture.pendingProbes == newProbeCount, "an older observation disturbed the new probe")
+for index = #fixture.pendingProbes, 1, -1 do fixture.pendingProbes[index]() end
+assert(status() == "recording", "new recording did not become active")
+fixture.deferProbes = false
+onIpc("stop")
+fixture.ready = true
+fixture.activePath = nil
+fixture.completed[oldMarker] = "done"
+ticks(16)
+assert(status() == "stopping" and #fixture.notifications == 1, "an old marker finished the new recording")
+fixture.completed[fixture.marker] = "done"
+ticks(24)
+assert(status() == "idle" and #fixture.notifications == 2, "matching completion did not report exactly once")
+
+fixture.externallyStarted = true
+fixture.activePath = "/recordings/external.mp4"
+ticks(8)
+assert(status() == "recording", "did not adopt external recording")
+local stopsBeforeExternal = fixture.stops
+onIpc("stop")
+assert(status() == "stopping" and fixture.stops == stopsBeforeExternal + 1, "did not stop external recording")
+ticks(16)
+assert(status() == "stopping" and fixture.stops == stopsBeforeExternal + 1, "signaled the external encoder again")
+fixture.activePath = nil
+fixture.probeAvailable = false
+ticks(8)
+assert(status() == "stopping", "uncertain external process observation finished the recording")
+fixture.probeAvailable = true
+fixture.replayActive = true
+fixture.partialProbe = true
+ticks(8)
+assert(status() == "stopping", "a seen replay hid an unavailable recording observation")
+fixture.partialProbe = false
+ticks(8)
+assert(status() == "idle" and #fixture.notifications == 2, "external exit should release controls without a save notice")
 print("Recorder finalization tests passed")
 LUAU
 

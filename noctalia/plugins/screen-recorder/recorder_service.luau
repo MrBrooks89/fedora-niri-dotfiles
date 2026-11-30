@@ -31,7 +31,7 @@ local tickCount = 0
 -- (or the next periodic one, up to 2s away) cannot decide on its own.
 local pendingSince = 0
 local checkedAvailability = false
-local processCheckPending = false
+local processCheckGeneration = nil
 local stateGeneration = 0
 local regionGeometry = nil
 local pickInProcess = false
@@ -160,8 +160,8 @@ local function setState(nextState)
     updateRegionOverlay()
 end
 
-local function detectProcessStateAsync(callback, stoppingPath)
-    local pending = if stoppingPath then 2 else 6
+local function detectProcessStateAsync(callback, recordingPath, stopping)
+    local pending = if recordingPath then 2 else 6
     local isReplaying = false
     local isRecording = false
     local incomplete = false
@@ -178,7 +178,13 @@ local function detectProcessStateAsync(callback, stoppingPath)
         pending -= 1
         if pending > 0 then return end
 
-        callback(if isReplaying then "replaying" elseif isRecording then "recording" elseif incomplete then "unknown" else nil)
+        -- A replay match alone cannot settle an external stop if some
+        -- observations are unavailable.
+        if stopping and not recordingPath and incomplete then
+            callback("unknown")
+        else
+            callback(if isReplaying then "replaying" elseif isRecording then "recording" elseif incomplete then "unknown" else nil)
+        end
     end
 
     local function queue(kind, name, token)
@@ -191,9 +197,9 @@ local function detectProcessStateAsync(callback, stoppingPath)
         end
     end
 
-    if stoppingPath then
-        queue("recording", "gpu-screen-recorder", stoppingPath)
-        queue("recording", FLATPAK_APP, stoppingPath)
+    if recordingPath then
+        queue("recording", "gpu-screen-recorder", recordingPath)
+        queue("recording", FLATPAK_APP, recordingPath)
         return
     end
 
@@ -831,19 +837,20 @@ local function requestProcessStateCheck()
         updateDisplay()
         return
     end
-    if processCheckPending then return end
-
-    processCheckPending = true
     local generation = stateGeneration
+    if processCheckGeneration == generation then return end
+    processCheckGeneration = generation
+
     detectProcessStateAsync(function(processState)
-        processCheckPending = false
-        if generation ~= stateGeneration or processState == "unknown" then return end
+        if generation ~= stateGeneration or processCheckGeneration ~= generation then return end
+        processCheckGeneration = nil
+        if processState == "unknown" then return end
         if processState ~= nil then
             isAvailable = true
         end
         checkProcessState(processState)
         updateDisplay()
-    end, if outputPath ~= "" then outputPath else nil)
+    end, if outputPath ~= "" then outputPath else nil, state == "stopping")
 end
 
 -- ── Status publication ─────────────────────────────────────────────────────
