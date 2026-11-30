@@ -33,7 +33,7 @@ require_runtime() {
 }
 
 duration_seconds() {
-    local duration="$1" amount suffix multiplier
+    local duration="$1" amount suffix multiplier maximum
     [[ "$duration" =~ ^([1-9][0-9]*)([smhd])$ ]] ||
         die "duration must look like 30s, 10m, 2h, or 1d"
     amount="${BASH_REMATCH[1]}"
@@ -44,7 +44,9 @@ duration_seconds() {
         h) multiplier=3600 ;;
         d) multiplier=86400 ;;
     esac
-    (( amount <= 31536000 / multiplier )) || die "duration cannot exceed 365 days"
+    maximum=$((31536000 / multiplier))
+    # Reject overlong decimal input before Bash can wrap it in arithmetic.
+    (( ${#amount} <= ${#maximum} && amount <= maximum )) || die "duration cannot exceed 365 days"
     printf '%s\n' "$((amount * multiplier))"
 }
 
