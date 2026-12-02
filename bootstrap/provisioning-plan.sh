@@ -5,14 +5,46 @@ build_provisioning_plan() {
     plan_descriptions=()
     plan_interactive=()
 
+    base_packages=(
+        zsh git curl wget vim-enhanced nano tmux btop neovim eza
+        # The configured Neovim builds Tree-sitter parsers.
+        gcc gcc-c++
+        dnf-plugins-core unzip tar rsync jq ripgrep fd-find
+        pciutils usbutils rfkill NetworkManager NetworkManager-wifi
+        wpa_supplicant wireless-regdb linux-firmware iwlwifi-mvm-firmware
+        jetbrains-mono-fonts zsh-autosuggestions zsh-syntax-highlighting
+        google-noto-color-emoji-fonts
+    )
+    desktop_packages=(
+        niri noctalia kitty firefox dolphin libnotify desktop-file-utils
+        libcanberra-gtk3 sound-theme-freedesktop pipewire wireplumber
+        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-kde
+        xdg-user-dirs polkit power-profiles-daemon
+        grim slurp wl-clipboard tesseract tesseract-langpack-eng ddcutil i2c-tools
+    )
+    local base_description='Install base CLI and networking packages'
+    local desktop_components='Niri, Noctalia, Firefox, Dolphin, and capture tools'
+    local provision_description='Activate dotfiles and configure desktop defaults'
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        base_packages+=(python3 python3-pip ruff make golang)
+        desktop_packages+=(chromium libreoffice)
+        base_description='Install base CLI, development, and networking packages'
+        desktop_components+=', plus Chromium and LibreOffice'
+        provision_description+=' and provision Outlook and reminders'
+    fi
+
     plan_add update_fedora 'Update Fedora'
-    plan_add install_base_utilities 'Install base CLI, development, and networking packages'
+    plan_add install_base_utilities "$base_description"
     plan_add configure_network_manager 'Enable NetworkManager and reload iwlwifi when Intel wireless is present'
-    plan_add install_desktop_packages 'Install Niri and Noctalia and enable power-profiles-daemon'
-    plan_add install_chatgpt 'Install ChatGPT from the official OpenAI RPM repository'
+    plan_add install_desktop_packages "Install desktop packages ($desktop_components) and enable power-profiles-daemon"
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        plan_add install_chatgpt 'Install ChatGPT from the official OpenAI RPM repository'
+    fi
     plan_add configure_ddc 'Stage DDC/CI brightness support'
-    plan_add install_teams_for_linux 'Install Teams for Linux'
-    plan_add install_joplin 'Install Joplin from COPR'
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        plan_add install_teams_for_linux 'Install Teams for Linux'
+        plan_add install_joplin 'Install Joplin from COPR'
+    fi
     if (( WITH_LOCALSEND )); then
         plan_add install_localsend 'Install LocalSend and configure firewalld'
     fi
@@ -32,7 +64,7 @@ build_provisioning_plan() {
     plan_add prepare_desktop 'Set the Zsh login shell and create XDG directories'
     plan_add install_rose_pine_cursor 'Install the system-wide Rosé Pine cursor theme'
     plan_add configure_cursor 'Select the Rosé Pine cursor theme'
-    plan_add provision_desktop 'Activate dotfiles, provision Outlook and reminders, and configure desktop defaults'
+    plan_add provision_desktop "$provision_description"
     if (( WITH_SATTY_COPR )); then
         plan_add install_satty 'Install Satty from COPR'
     fi

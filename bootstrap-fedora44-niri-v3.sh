@@ -22,7 +22,7 @@ set -Eeuo pipefail
 #   ├── niri/
 #   ├── nvim/
 #   ├── btop/
-#   ├── chatgpt/
+#   ├── chatgpt/               # default profile launcher
 #   ├── noctalia/              # optional
 #   ├── noctalia-greeter/
 #   ├── install-noctalia-greeter.sh
@@ -30,7 +30,7 @@ set -Eeuo pipefail
 #   ├── codex/skills/
 #   ├── herdr/                # persistent six-role workflow sources
 #   ├── satty/                 # optional
-#   └── webapps/fedora-web-app # required managed Chromium web-app command
+#   └── webapps/fedora-web-app # managed Chromium web-app command (default profile)
 #
 # Symlink targets:
 #   ~/.zshrc
@@ -60,6 +60,8 @@ WITH_NERD_FONT=0
 WITH_GAMING=0
 WITH_CODEX=0
 WITH_LOCALSEND=0
+LIGHTWEIGHT=0
+WITH_ALL=0
 CONFIGURE_GITHUB=0
 CONFIGURE_NETWORK=0
 GROUP_MEMBERSHIP_CHANGED=0
@@ -92,7 +94,11 @@ Options:
   --with-codex             Install Codex CLI and CodexBar usage helper
   --configure-github       Configure Git identity and authenticate GitHub CLI
   --configure-network      Configure 192.168.4.112/24, gateway/DNS 192.168.4.1
-  --all                    Enable all optional software
+  --lightweight            Use Firefox with the configured desktop and graphical login.
+                           Skip Chromium/web apps, LibreOffice, ChatGPT, Teams, Joplin,
+                           reminders, and standalone development tools.
+                           Compatible with individual add-on and configuration flags.
+  --all                    Enable all optional software (incompatible with --lightweight)
   --dry-run                Print the planned actions for the selected flags
                            and exit without changing anything
   -h, --help               Show this help
@@ -135,8 +141,10 @@ while [[ $# -gt 0 ]]; do
         --with-codex)       WITH_CODEX=1 ;;
         --configure-github) CONFIGURE_GITHUB=1 ;;
         --configure-network) CONFIGURE_NETWORK=1 ;;
+        --lightweight)      LIGHTWEIGHT=1 ;;
         --dry-run) DRY_RUN=1 ;;
         --all)
+            WITH_ALL=1
             WITH_DOCKER=1
             WITH_CONTAINERLAB=1
             WITH_SATTY_COPR=1
@@ -157,6 +165,10 @@ while [[ $# -gt 0 ]]; do
             exit 2
             ;;
     esac
+    if (( LIGHTWEIGHT && WITH_ALL )); then
+        echo "ERROR: --all and --lightweight cannot be combined." >&2
+        exit 2
+    fi
     shift
 done
 
@@ -230,7 +242,6 @@ fi
 echo "==> Selected dotfiles checkout"
 report_dotfiles_checkout
 prepare_dotfiles_checkout
-WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
 
 update_fedora() {
     echo "==> Updating Fedora"
@@ -238,26 +249,8 @@ update_fedora() {
 }
 
 install_base_utilities() {
-    echo "==> Installing base CLI/development/networking utilities"
-    sudo dnf -y install \
-        zsh git curl wget vim-enhanced nano tmux btop \
-        neovim eza \
-        python3 python3-pip ruff gcc gcc-c++ make \
-        dnf-plugins-core \
-        unzip tar rsync jq ripgrep fd-find \
-        pciutils usbutils rfkill \
-        NetworkManager \
-        NetworkManager-wifi \
-        wpa_supplicant \
-        wireless-regdb \
-        linux-firmware \
-        iwlwifi-mvm-firmware \
-        jetbrains-mono-fonts \
-        zsh-autosuggestions \
-        zsh-syntax-highlighting \
-        google-noto-color-emoji-fonts \
-        unzip \
-        golang
+    echo "==> Installing base utilities"
+    sudo dnf -y install "${base_packages[@]}"
 }
 
 configure_network_manager() {
@@ -285,16 +278,7 @@ configure_network_manager() {
 
 install_desktop_packages() {
     echo "==> Installing niri/Noctalia desktop components"
-    sudo dnf -y install \
-        niri noctalia kitty firefox chromium dolphin libnotify desktop-file-utils \
-        libcanberra-gtk3 sound-theme-freedesktop \
-        pipewire wireplumber \
-        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-kde \
-        xdg-user-dirs \
-        polkit \
-        power-profiles-daemon \
-        grim slurp wl-clipboard tesseract tesseract-langpack-eng ddcutil i2c-tools \
-        libreoffice
+    sudo dnf -y install "${desktop_packages[@]}"
 
     echo "==> Enabling power-profiles-daemon"
     sudo systemctl enable --now power-profiles-daemon
@@ -448,11 +432,13 @@ configure_cursor() {
 provision_desktop() {
     activate_dotfiles
 
-    echo "==> Provisioning the Outlook web app"
-    "$WEB_APP_SOURCE" preset outlook
+    if (( ! LIGHTWEIGHT )); then
+        echo "==> Provisioning the Outlook web app"
+        "$DOTFILES_DIR/webapps/fedora-web-app" preset outlook
 
-    echo "==> Installing Fedora reminder service"
-    "$DOTFILES_DIR/reminders/install.sh"
+        echo "==> Installing Fedora reminder service"
+        "$DOTFILES_DIR/reminders/install.sh"
+    fi
 
     update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
@@ -630,8 +616,12 @@ echo
 echo "Installed/handled:"
 echo "  niri + Noctalia"
 echo "  Kitty + Firefox + Dolphin"
-echo "  ChatGPT (native Wayland launcher + Mod+G shortcut)"
-echo "  Joplin"
+if (( ! LIGHTWEIGHT )); then
+    echo "  Chromium + LibreOffice"
+    echo "  ChatGPT (native Wayland launcher + Mod+G shortcut)"
+    echo "  Teams for Linux + Joplin"
+    echo "  Outlook web app + Fedora reminder service"
+fi
 echo "  Neovim + eza + Starship"
 echo "  Repository-scoped persistent Herdr workflow sources"
 echo "  JetBrains Mono"
@@ -654,7 +644,10 @@ echo "Verification:"
 echo "  ls -l ~/.config/niri ~/.config/kitty ~/.config/nvim ~/.zshrc"
 echo "  niri validate"
 echo "  nmcli device status"
-echo "  command -v niri noctalia kitty dolphin chatgpt teams-for-linux nvim eza starship"
+echo "  command -v niri noctalia kitty firefox dolphin nvim eza starship"
+if (( ! LIGHTWEIGHT )); then
+    echo "  command -v chatgpt teams-for-linux"
+fi
 if [[ "$CONFIGURE_GITHUB" -eq 1 ]]; then
     echo "  command -v gh && gh auth status --hostname github.com"
 fi

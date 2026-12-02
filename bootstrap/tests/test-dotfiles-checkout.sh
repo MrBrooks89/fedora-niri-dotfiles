@@ -204,4 +204,17 @@ fi
 [[ ! -e "$BOOTSTRAP_HOST_CHANGE" ]] || fail 'missing input advanced to host changes'
 [[ -z "$(find "$install_home" -mindepth 1 -print -quit)" ]] || fail 'bootstrap modified the fixture home'
 
+git -C source rm -q webapps/fedora-web-app reminders/fedora-reminder
+git -C source -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Remove skipped applications'
+LIGHTWEIGHT=1
+EXTERNAL_DOTFILES_DIR=lightweight-checkout
+resolve_dotfiles_checkout
+prepare_dotfiles_checkout
+rm -- "$DOTFILES_DIR/configure-noctalia-greeter.sh"
+if output="$(validate_dotfiles_inputs 2>&1)"; then
+    fail 'lightweight profile accepted a checkout missing a greeter input'
+fi
+[[ "$output" == *'Required dotfiles input'*'configure-noctalia-greeter.sh'* ]] ||
+    fail 'lightweight profile did not identify the missing greeter input'
+
 printf 'Bootstrap checkout tests passed\n'

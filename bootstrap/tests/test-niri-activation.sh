@@ -108,7 +108,23 @@ mapfile -t niri_backups < <(find "$BACKUP_DIR/.config" -type l -lname "$previous
 [[ "${#niri_backups[@]}" -eq 1 ]] || fail 'retry did not retain exactly one backup of the prior Niri link'
 [[ "$(readlink "$BACKUP_DIR/.local/share/applications/chatgpt.desktop")" == "$previous/missing-desktop" ]] ||
     fail 'retry did not back up the dangling desktop link'
+[[ "$(readlink "$HOME/.local/bin/fedora-web-app")" == "$WEB_APP_SOURCE" ]] ||
+    fail 'default profile did not link the web app manager'
 niri validate -c "$HOME/.config/niri/config.kdl"
+
+(
+    export HOME="$scratch/lightweight-home"
+    BACKUP_DIR="$scratch/lightweight-backup"
+    mkdir -- "$HOME" "$DOTFILES_DIR/satty"
+    LIGHTWEIGHT=1
+    activate_dotfiles
+    [[ "$(readlink "$HOME/.config/niri")" == "$DOTFILES_DIR/niri" ]] ||
+        fail 'lightweight profile did not link Niri'
+    [[ "$(readlink "$HOME/.config/satty")" == "$DOTFILES_DIR/satty" ]] ||
+        fail 'lightweight profile did not link available Satty config'
+    [[ ! -L "$HOME/.local/bin/fedora-web-app" && ! -L "$HOME/.local/share/applications/chatgpt.desktop" ]] ||
+        fail 'lightweight profile linked a skipped launcher'
+)
 
 export HOME="$scratch/partial-move-home"
 BACKUP_DIR="$scratch/partial-move-backup"
@@ -130,7 +146,6 @@ export HOME="$scratch/fallback-home"
 export XDG_CONFIG_HOME="$HOME/.config"
 DOTFILES_DIR="$scratch/fallback"
 BACKUP_DIR="$scratch/fallback-backup"
-WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
 mkdir -- "$HOME"
 mkdir -- "$DOTFILES_DIR"
 printf 'tracked Starship seed\n' >"$DOTFILES_DIR/starship.toml"

@@ -160,8 +160,11 @@ validate_active_dotfiles_update() (
 
 validate_dotfiles_inputs() {
     local path
-    for path in webapps/fedora-web-app reminders/install.sh reminders/fedora-reminder \
-        install-noctalia-greeter.sh configure-noctalia-greeter.sh; do
+    local -a executables=(install-noctalia-greeter.sh configure-noctalia-greeter.sh)
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        executables=(webapps/fedora-web-app reminders/install.sh reminders/fedora-reminder "${executables[@]}")
+    fi
+    for path in "${executables[@]}"; do
         if [[ ! -f "$DOTFILES_DIR/$path" || ! -x "$DOTFILES_DIR/$path" || -L "$DOTFILES_DIR/$path" ]]; then
             printf 'ERROR: Required dotfiles input is missing or not a regular executable: %s\n' "$DOTFILES_DIR/$path" >&2
             return 1
