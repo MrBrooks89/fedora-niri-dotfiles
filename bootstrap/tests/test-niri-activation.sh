@@ -101,7 +101,8 @@ activate_dotfiles
 [[ -f "$DOTFILES_DIR/niri/noctalia.kdl" ]] || fail 'missing Niri theme include was not seeded'
 [[ "$(readlink "$HOME/.config/niri")" == "$DOTFILES_DIR/niri" ]] || fail 'valid Niri config was not linked'
 [[ "$(readlink "$HOME/.config/kitty")" == "$DOTFILES_DIR/kitty" ]] || fail 'valid checkout did not link Kitty'
-[[ "$(cat "$HOME/.config/starship.toml")" == 'new prompt' ]] || fail 'Starship seed was not copied'
+[[ "$(cat "$HOME/.config/starship.toml")" == 'old prompt' ]] || fail 'existing Starship copy was replaced'
+[[ ! -e "$BACKUP_DIR/.config/starship.toml" ]] || fail 'existing Starship copy was backed up'
 [[ "$(cat "$BACKUP_DIR/.config/niri/config.kdl")" == 'original backup' ]] || fail 'retry replaced original backup'
 mapfile -t niri_backups < <(find "$BACKUP_DIR/.config" -type l -lname "$previous/niri")
 [[ "${#niri_backups[@]}" -eq 1 ]] || fail 'retry did not retain exactly one backup of the prior Niri link'
@@ -112,18 +113,18 @@ niri validate -c "$HOME/.config/niri/config.kdl"
 export HOME="$scratch/partial-move-home"
 BACKUP_DIR="$scratch/partial-move-backup"
 mkdir -- "$HOME"
-printf 'original\n' >"$HOME/starship.toml"
+printf 'original\n' >"$HOME/target"
 # Model a move that fails after creating a partial copy on a separate filesystem.
 mv() {
     printf 'partial\n' >"${!#}"
     return 1
 }
-if output="$(dotfiles_transaction backup_and_copy "$DOTFILES_DIR/starship.toml" "$HOME/starship.toml" 2>&1)"; then
+if output="$(dotfiles_transaction backup_and_link "$DOTFILES_DIR/starship.toml" "$HOME/target" 2>&1)"; then
     fail 'activation reported success after an incomplete backup move'
 fi
 unset -f mv
-[[ "$output" == *'Preserving'* && "$(cat "$HOME/starship.toml")" == 'original' &&
-    "$(cat "$BACKUP_DIR/starship.toml")" == 'partial' ]] || fail 'incomplete move replaced the original'
+[[ "$output" == *'Preserving'* && "$(cat "$HOME/target")" == 'original' &&
+    "$(cat "$BACKUP_DIR/target")" == 'partial' ]] || fail 'incomplete move replaced the original'
 
 export HOME="$scratch/fallback-home"
 export XDG_CONFIG_HOME="$HOME/.config"
@@ -131,7 +132,18 @@ DOTFILES_DIR="$scratch/fallback"
 BACKUP_DIR="$scratch/fallback-backup"
 WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
 mkdir -- "$HOME"
+mkdir -- "$DOTFILES_DIR"
+printf 'tracked Starship seed\n' >"$DOTFILES_DIR/starship.toml"
 activate_dotfiles
 [[ -f "$HOME/.config/niri/config.kdl" ]] || fail 'minimal config was not activated'
 niri validate -c "$HOME/.config/niri/config.kdl"
+starship_target="$HOME/.config/starship.toml"
+[[ -f "$starship_target" && ! -L "$starship_target" && -O "$starship_target" ]] || fail 'fresh Starship seed is not a user-owned file'
+cmp -- "$DOTFILES_DIR/starship.toml" "$starship_target"
+printf 'Noctalia palette\n' >"$starship_target"
+niri_link="$(stat -c '%i' -- "$HOME/.config/niri")"
+activate_dotfiles
+[[ "$(stat -c '%i' -- "$HOME/.config/niri")" == "$niri_link" ]] || fail 'correct Niri link was replaced'
+[[ "$(cat "$starship_target")" == 'Noctalia palette' && ! -e "$BACKUP_DIR" ]] || fail 'rerun replaced or backed up the live Starship palette'
+[[ "$(cat "$DOTFILES_DIR/starship.toml")" == 'tracked Starship seed' ]] || fail 'live Starship writes modified the source'
 printf 'Niri activation tests passed\n'

@@ -105,10 +105,10 @@ fedora-reminder clear
 Bootstrap installs `libnotify`, `libcanberra-gtk3`, and
 `sound-theme-freedesktop` for visual and audible delivery.
 
-Starship is the exception to the symlink model: its tracked file is an
-installation seed. The bootstrap copies it to `~/.config/starship.toml` so
-Noctalia can rewrite the live wallpaper-derived palette without modifying the
-Git checkout.
+The tracked Starship file is an installation seed. Bootstrap copies it to
+`~/.config/starship.toml` on first install and preserves the live file on reruns.
+Noctalia can rewrite its wallpaper-derived palette without modifying the Git
+checkout.
 
 The bootstrap discovers the invoking non-root account, UID, and home directory
 from the local system. Tracked configuration uses `$HOME` or XDG paths, and the
@@ -243,11 +243,28 @@ Use a specific branch:
 Use `--dry-run` to see the selected source, branch, and absolute destination
 without cloning or fetching. Relative paths resolve from the directory where
 you invoke bootstrap. An existing destination must be a Git checkout whose
-`origin` matches `--dotfiles-repo`. A mismatch stops bootstrap before host
-changes. Without `--dotfiles-branch`, an existing checkout uses its current
-branch and a fresh clone uses the remote default branch.
+`origin` matches `--dotfiles-repo`. Install Git before using an alternate
+checkout. A mismatch or a missing required input stops bootstrap before package,
+desktop, or home configuration changes. Without `--dotfiles-branch`, an existing
+checkout uses its current branch and a fresh clone uses the remote default branch.
 
-The alternate repo should follow the same layout:
+The alternate repo must include these executable files and readable greeter
+inputs:
+
+```text
+webapps/fedora-web-app
+reminders/install.sh
+reminders/fedora-reminder
+install-noctalia-greeter.sh
+configure-noctalia-greeter.sh
+noctalia-greeter/greeter.toml
+noctalia-greeter/sync.toml
+noctalia-greeter/noctalia-greeter.conf
+noctalia-greeter/password-hint-contrast.patch
+```
+
+Bootstrap takes the ChatGPT RPM repository definition and signing key from its
+own checkout. User configuration in the alternate checkout follows this layout:
 
 ```text
 .zshrc
