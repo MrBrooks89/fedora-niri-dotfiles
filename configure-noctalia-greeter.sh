@@ -1,6 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The login account comes from the installer and the session is set here.
+# The tracked greeter template owns appearance and other static settings.
+validate_login_user() {
+    [[ "$1" =~ ^[a-z_][a-z0-9_-]*$ ]] || {
+        echo "error: invalid login user: $1" >&2
+        return 2
+    }
+}
+
+stage_login_configs() {
+    local login_user="$1" template="$2" destination="$3"
+    local session="Niri"
+    cat -- "$template" > "$destination/greeter.toml"
+    cat >> "$destination/greeter.toml" <<GREETER_CONFIG
+
+[session]
+default = "$session"
+
+[user]
+default = "$login_user"
+GREETER_CONFIG
+    cat > "$destination/greetd.toml" <<GREETD_CONFIG
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/local/bin/noctalia-greeter-session -- --session $session --user $login_user"
+user = "greetd"
+GREETD_CONFIG
+}
+
+if [[ ${1:-} == --stage-login ]]; then
+    if [[ $# -ne 4 ]]; then
+        echo "Usage: $0 --stage-login LOGIN_USER GREETER_TEMPLATE STAGING_DIRECTORY" >&2
+        exit 2
+    fi
+    validate_login_user "$2"
+    stage_login_configs "$2" "$3" "$4"
+    exit
+fi
+
 if [[ "$EUID" -ne 0 ]]; then
     echo "error: run as root (use sudo)." >&2
     exit 1
@@ -21,10 +62,7 @@ readonly TRACKED_USER_SESSIONS="$SCRIPT_DIR/noctalia-greeter/systemd-user-sessio
 readonly GREETD_USER="greetd"
 readonly GREETER_STATE_DIR="/var/lib/noctalia-greeter"
 
-[[ "$LOGIN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || {
-    echo "error: invalid login user: $LOGIN_USER" >&2
-    exit 2
-}
+validate_login_user "$LOGIN_USER"
 getent passwd "$LOGIN_USER" >/dev/null || {
     echo "error: login user does not exist: $LOGIN_USER" >&2
     exit 2
@@ -46,11 +84,10 @@ command -v runuser >/dev/null || {
 # checkout may be writable by the invoking account while this script runs as
 # root, so never validate a tracked pathname and then reopen it for installation.
 snapshot_dir="$(mktemp -d)"
-rendered_config="$(mktemp)"
-trap 'rm -rf -- "$snapshot_dir"; rm -f -- "$rendered_config"' EXIT
+trap 'rm -rf -- "$snapshot_dir"' EXIT
 chmod 0755 "$snapshot_dir"
 python3 - \
-    "$TRACKED_CONFIG" "$snapshot_dir/greeter.toml" \
+    "$TRACKED_CONFIG" "$snapshot_dir/greeter-template.toml" \
     "$TRACKED_SYNC_DEFAULTS" "$snapshot_dir/sync.toml" \
     "$TRACKED_TMPFILES" "$snapshot_dir/noctalia-greeter.conf" \
     "$TRACKED_USER_SESSIONS" "$snapshot_dir/systemd-user-sessions.service" <<'PY'
@@ -87,6 +124,8 @@ readonly SNAPSHOT_CONFIG="$snapshot_dir/greeter.toml"
 readonly SNAPSHOT_SYNC_DEFAULTS="$snapshot_dir/sync.toml"
 readonly SNAPSHOT_TMPFILES="$snapshot_dir/noctalia-greeter.conf"
 readonly SNAPSHOT_USER_SESSIONS="$snapshot_dir/systemd-user-sessions.service"
+
+stage_login_configs "$LOGIN_USER" "$snapshot_dir/greeter-template.toml" "$snapshot_dir"
 
 python3 - "$SNAPSHOT_CONFIG" "$SNAPSHOT_SYNC_DEFAULTS" "$SNAPSHOT_TMPFILES" "$SNAPSHOT_USER_SESSIONS" <<'PY'
 import sys
@@ -268,21 +307,12 @@ if [[ -e "$GREETER_STATE_DIR/sync.toml" || -L "$GREETER_STATE_DIR/sync.toml" ]];
     chmod --no-dereference 0640 "$GREETER_STATE_DIR/sync.toml"
 fi
 
-sed "/^\[user\]$/,/^\[/ s/^default = \"[^\"]*\"/default = \"$LOGIN_USER\"/" \
-    "$SNAPSHOT_CONFIG" > "$rendered_config"
-chmod 0644 "$rendered_config"
+chmod 0644 "$SNAPSHOT_CONFIG"
 runuser -u "$GREETD_USER" -- \
-    install -m 0640 "$rendered_config" "$GREETER_STATE_DIR/greeter.toml"
+    install -m 0640 "$SNAPSHOT_CONFIG" "$GREETER_STATE_DIR/greeter.toml"
 
 cp -a /etc/greetd/config.toml /etc/greetd/config.toml.bak 2>/dev/null || true
-install -m 0644 /dev/stdin /etc/greetd/config.toml <<GREETD_CONFIG
-[terminal]
-vt = 1
-
-[default_session]
-command = "/usr/local/bin/noctalia-greeter-session -- --session Niri --user $LOGIN_USER"
-user = "greetd"
-GREETD_CONFIG
+install -m 0644 "$snapshot_dir/greetd.toml" /etc/greetd/config.toml
 
 echo "Noctalia Greeter system configuration staged. GDM and greetd service state is unchanged."
 echo "The systemd-user-sessions override in /etc/systemd/system takes effect on the next boot."
