@@ -183,27 +183,28 @@ if exec_lines != expected_exec_lines:
     )
 PY
 
-# /var/lib is root-owned, so reject a replaced state-directory entry before
-# reading anything beneath it or invoking upstream's privileged setup.
-if [[ -e "$GREETER_STATE_DIR" || -L "$GREETER_STATE_DIR" ]]; then
-    [[ -d "$GREETER_STATE_DIR" && ! -L "$GREETER_STATE_DIR" ]] || {
-        echo "error: greeter state path is not a regular directory: $GREETER_STATE_DIR" >&2
-        exit 1
-    }
-fi
+# Reconcile both existing and upstream-generated state. /var/lib is
+# root-owned, so reject a replaced state-directory entry before proceeding.
+reconcile_greeter_state() {
+    if [[ -e "$GREETER_STATE_DIR" || -L "$GREETER_STATE_DIR" ]]; then
+        [[ -d "$GREETER_STATE_DIR" && ! -L "$GREETER_STATE_DIR" ]] || {
+            echo "error: greeter state path is not a regular directory: $GREETER_STATE_DIR" >&2
+            exit 1
+        }
+    fi
 
-# Reconcile state left by an earlier upstream setup.  The greeter writes its
-# sync state as greetd, so merely installing the tmpfiles rule is not enough
-# for an already-existing directory or sync file.
-install -d -m 0750 -o "$GREETD_USER" -g "$GREETD_USER" "$GREETER_STATE_DIR"
-if [[ -e "$GREETER_STATE_DIR/sync.toml" || -L "$GREETER_STATE_DIR/sync.toml" ]]; then
-    [[ -f "$GREETER_STATE_DIR/sync.toml" && ! -L "$GREETER_STATE_DIR/sync.toml" ]] || {
-        echo "error: greeter sync state is not a regular file: $GREETER_STATE_DIR/sync.toml" >&2
-        exit 1
-    }
-    chown --no-dereference "$GREETD_USER:$GREETD_USER" "$GREETER_STATE_DIR/sync.toml"
-    chmod --no-dereference 0640 "$GREETER_STATE_DIR/sync.toml"
-fi
+    install -d -m 0750 -o "$GREETD_USER" -g "$GREETD_USER" "$GREETER_STATE_DIR"
+    if [[ -e "$GREETER_STATE_DIR/sync.toml" || -L "$GREETER_STATE_DIR/sync.toml" ]]; then
+        [[ -f "$GREETER_STATE_DIR/sync.toml" && ! -L "$GREETER_STATE_DIR/sync.toml" ]] || {
+            echo "error: greeter sync state is not a regular file: $GREETER_STATE_DIR/sync.toml" >&2
+            exit 1
+        }
+        chown --no-dereference "$GREETD_USER:$GREETD_USER" "$GREETER_STATE_DIR/sync.toml"
+        chmod --no-dereference 0640 "$GREETER_STATE_DIR/sync.toml"
+    fi
+}
+
+reconcile_greeter_state
 
 # Upstream migrates state.toml and runtime greeter.toml keys, and preserves an
 # existing regular sync.toml. Identify a truly clean install before setup so its
@@ -288,23 +289,16 @@ fi
 
 GREETER_USER="$GREETD_USER" "$OFFICIAL_SETUP"
 
-# The upstream setup may recreate or retouch the state path after the preflight
-# reconciliation above. Reassert ownership after setup so the greeter can
-# persist its last-used session and display state.
-if [[ -e "$GREETER_STATE_DIR" || -L "$GREETER_STATE_DIR" ]]; then
-    [[ -d "$GREETER_STATE_DIR" && ! -L "$GREETER_STATE_DIR" ]] || {
-        echo "error: greeter state path is not a regular directory: $GREETER_STATE_DIR" >&2
-        exit 1
-    }
+# Upstream may have created sync.toml by migrating old state during setup.
+reconcile_greeter_state
+if [[ ! -f "$GREETER_STATE_DIR/sync.toml" ]]; then
+    echo "error: upstream setup did not provision greeter sync state: $GREETER_STATE_DIR/sync.toml" >&2
+    exit 1
 fi
-install -d -m 0750 -o "$GREETD_USER" -g "$GREETD_USER" "$GREETER_STATE_DIR"
-if [[ -e "$GREETER_STATE_DIR/sync.toml" || -L "$GREETER_STATE_DIR/sync.toml" ]]; then
-    [[ -f "$GREETER_STATE_DIR/sync.toml" && ! -L "$GREETER_STATE_DIR/sync.toml" ]] || {
-        echo "error: greeter sync state is not a regular file: $GREETER_STATE_DIR/sync.toml" >&2
-        exit 1
-    }
-    chown --no-dereference "$GREETD_USER:$GREETD_USER" "$GREETER_STATE_DIR/sync.toml"
-    chmod --no-dereference 0640 "$GREETER_STATE_DIR/sync.toml"
+if ! runuser -u "$GREETD_USER" -- test -w "$GREETER_STATE_DIR" ||
+    ! runuser -u "$GREETD_USER" -- test -w "$GREETER_STATE_DIR/sync.toml"; then
+    echo "error: greeter sync state is not writable as $GREETD_USER" >&2
+    exit 1
 fi
 
 chmod 0644 "$SNAPSHOT_CONFIG"
