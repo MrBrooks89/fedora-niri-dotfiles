@@ -71,6 +71,7 @@ const checks: Check[] = [
   { name: "reminders", optional: ["systemd-analyze"], commands: [bash("reminders/tests/test-fedora-reminder.sh")] },
   { name: "web apps", requires: ["gio", "desktop-file-validate"], commands: [bash("webapps/tests/test-fedora-web-app.sh")] },
   { name: "recorder finalization", requires: [luau], commands: [bash("noctalia/plugins/screen-recorder/test-finalization.sh")] },
+  { name: "Command Center selection", requires: [luau], commands: [bash("noctalia/plugins/command-center/test-selection.sh")] },
   { name: "Niri configuration", requires: ["niri"], run: validateNiri },
   { name: "Noctalia configuration", requires: ["noctalia"], commands: [["noctalia", "config", "validate", "noctalia/config.toml"]] },
   { name: "Noctalia command-center lint", requires: ["noctalia"], commands: [["noctalia", "plugins", "lint", "noctalia/plugins/command-center"]] },
