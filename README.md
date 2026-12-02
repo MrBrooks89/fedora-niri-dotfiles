@@ -354,7 +354,9 @@ uses its built-in fallback chain (`systemctl`, `loginctl`, and the matching
 privileged shell commands. The installer also
 places a tmpfiles override under `/etc/tmpfiles.d` because the upstream rule
 assumes a separate `greeter` account while this setup runs the greeter as
-`greetd`.
+`greetd`. Configuration also derives the next-boot user-sessions override from
+Fedora's installed unit, removing `network.target` from its `After=` ordering.
+Rerun greeter configuration after a systemd update to regenerate that override.
 
 To reinstall or update the pinned build:
 

@@ -42,6 +42,67 @@ if [[ ${1:-} == --stage-login ]]; then
     exit
 fi
 
+derive_user_sessions_override() {
+    if [[ $# != 1 || ! -f "$1" || ! -r "$1" ]]; then
+        echo "error: cannot derive systemd-user-sessions override: expected a readable vendor unit" >&2
+        exit 1
+    fi
+
+    # Buffer the result so an unsupported vendor directive cannot produce a
+    # partially derived override. Copy all untouched lines verbatim.
+    LC_ALL=C awk '
+    function fail(reason) {
+        print "error: cannot derive systemd-user-sessions override: " reason > "/dev/stderr"
+        failed = 1
+        exit 1
+    }
+    {
+        line = $0
+        ending = sub(/\r$/, "", line) ? "\r" : ""
+        if (line ~ /^[ \t]*[#;]/) {
+            output[++lines] = $0
+            next
+        }
+        if (continuation) {
+            continuation = line ~ /\\[ \t]*$/
+            output[++lines] = $0
+            next
+        }
+        continuation = line ~ /\\[ \t]*$/
+        if (line ~ /^[ \t]*\[[^]]+\][ \t]*$/) {
+            in_unit = line ~ /^[ \t]*\[Unit\][ \t]*$/
+            if (line ~ /^[ \t]*\[Service\][ \t]*$/) service = 1
+        }
+        if (!in_unit || !match(line, /^[ \t]*After[ \t]*=[ \t]*/)) {
+            output[++lines] = $0
+            next
+        }
+        key = substr(line, 1, RLENGTH)
+        value = substr(line, RLENGTH + 1)
+        if (value ~ /[\\"\047]/) fail("unsupported After= syntax in [Unit]")
+        count = split(value, words, /[ \t]+/)
+        kept = ""
+        found = 0
+        for (i = 1; i <= count; ++i) {
+            if (words[i] == "network.target") found = removed = 1
+            else if (words[i] != "") kept = kept (kept == "" ? "" : " ") words[i]
+        }
+        if (!found) output[++lines] = $0
+        else if (kept != "") output[++lines] = key kept ending
+    }
+    END {
+        if (failed) exit 1
+        if (!service || !removed) fail("expected [Service] and network.target in [Unit] After=")
+        for (i = 1; i <= lines; ++i) print output[i]
+    }' < "$1"
+}
+
+if [[ ${1:-} == --stage-user-sessions ]]; then
+    shift
+    derive_user_sessions_override "$@"
+    exit
+fi
+
 if [[ "$EUID" -ne 0 ]]; then
     echo "error: run as root (use sudo)." >&2
     exit 1
@@ -58,7 +119,7 @@ readonly SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly TRACKED_CONFIG="$SCRIPT_DIR/noctalia-greeter/greeter.toml"
 readonly TRACKED_SYNC_DEFAULTS="$SCRIPT_DIR/noctalia-greeter/sync.toml"
 readonly TRACKED_TMPFILES="$SCRIPT_DIR/noctalia-greeter/noctalia-greeter.conf"
-readonly TRACKED_USER_SESSIONS="$SCRIPT_DIR/noctalia-greeter/systemd-user-sessions.service"
+readonly VENDOR_USER_SESSIONS="/usr/lib/systemd/system/systemd-user-sessions.service"
 readonly GREETD_USER="greetd"
 readonly GREETER_STATE_DIR="/var/lib/noctalia-greeter"
 
@@ -90,7 +151,7 @@ python3 - \
     "$TRACKED_CONFIG" "$snapshot_dir/greeter-template.toml" \
     "$TRACKED_SYNC_DEFAULTS" "$snapshot_dir/sync.toml" \
     "$TRACKED_TMPFILES" "$snapshot_dir/noctalia-greeter.conf" \
-    "$TRACKED_USER_SESSIONS" "$snapshot_dir/systemd-user-sessions.service" <<'PY'
+    "$VENDOR_USER_SESSIONS" "$snapshot_dir/vendor-user-sessions.service" <<'PY'
 import os
 import stat
 import sys
@@ -127,7 +188,7 @@ readonly SNAPSHOT_USER_SESSIONS="$snapshot_dir/systemd-user-sessions.service"
 
 stage_login_configs "$LOGIN_USER" "$snapshot_dir/greeter-template.toml" "$snapshot_dir"
 
-python3 - "$SNAPSHOT_CONFIG" "$SNAPSHOT_SYNC_DEFAULTS" "$SNAPSHOT_TMPFILES" "$SNAPSHOT_USER_SESSIONS" <<'PY'
+python3 - "$SNAPSHOT_CONFIG" "$SNAPSHOT_SYNC_DEFAULTS" "$SNAPSHOT_TMPFILES" <<'PY'
 import sys
 import tomllib
 
@@ -155,33 +216,10 @@ with open(sys.argv[3], encoding="utf-8") as tmpfiles_file:
     if tmpfiles_file.read() != expected_tmpfiles:
         raise SystemExit("error: unexpected noctalia-greeter tmpfiles directive")
 
-# The systemd-user-sessions override must keep the vendor unit's ordering minus
-# network.target, and must keep executing the vendor binary. Anything else means
-# the tracked file drifted from the reviewed override.
-with open(sys.argv[4], encoding="utf-8") as user_sessions_file:
-    user_sessions_lines = user_sessions_file.read().splitlines()
-expected_after = "After=remote-fs.target nss-user-lookup.target home.mount"
-after_lines = [line for line in user_sessions_lines if line.startswith("After=")]
-if after_lines != [expected_after]:
-    raise SystemExit(
-        "error: systemd-user-sessions override must order exactly "
-        f"{expected_after} (network.target removed)"
-    )
-expected_exec_lines = [
-    "ExecStart=/usr/lib/systemd/systemd-user-sessions start",
-    "ExecStop=/usr/lib/systemd/systemd-user-sessions stop",
-]
-exec_lines = [
-    line
-    for line in user_sessions_lines
-    if line.startswith(("ExecStart=", "ExecStop="))
-]
-if exec_lines != expected_exec_lines:
-    raise SystemExit(
-        "error: systemd-user-sessions override must execute "
-        "/usr/lib/systemd/systemd-user-sessions start and stop"
-    )
 PY
+
+derive_user_sessions_override \
+    "$snapshot_dir/vendor-user-sessions.service" > "$SNAPSHOT_USER_SESSIONS"
 
 # Reconcile both existing and upstream-generated state. /var/lib is
 # root-owned, so reject a replaced state-directory entry before proceeding.
@@ -310,4 +348,4 @@ install -m 0644 "$snapshot_dir/greetd.toml" /etc/greetd/config.toml
 
 echo "Noctalia Greeter system configuration staged. GDM and greetd service state is unchanged."
 echo "The systemd-user-sessions override in /etc/systemd/system takes effect on the next boot."
-echo "Re-diff noctalia-greeter/systemd-user-sessions.service against the vendor unit on major systemd updates."
+echo "Rerun greeter configuration after a systemd update to regenerate the override from the new vendor unit."
