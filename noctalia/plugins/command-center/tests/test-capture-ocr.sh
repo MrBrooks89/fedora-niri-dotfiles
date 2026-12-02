@@ -49,7 +49,7 @@ assert_image_removed() {
 }
 
 capture_ocr() {
-    bash "$plugin_dir/dispatch-action.sh" 'Capture › OCR Region to Clipboard'
+    bash "$plugin_dir/dispatch-action.sh" ocr
 }
 
 shopt -s nullglob dotglob

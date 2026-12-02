@@ -72,7 +72,7 @@ chmod +x "$scratch/bin/"*
 
 save_capture() {
     CAPTURE_CONTENT="$1" NOTIFICATION_FILE="$scratch/$1.notification" \
-        bash "$plugin_dir/dispatch-action.sh" 'Capture › All Outputs Screenshot'
+        bash "$plugin_dir/dispatch-action.sh" all-outputs
 }
 
 save_capture first
@@ -97,14 +97,14 @@ for capture_content in first second third fourth; do
 done
 
 export SATTY_LOG="$scratch/satty.log"
-CAPTURE_CONTENT=menu bash "$plugin_dir/dispatch-action.sh" 'Capture › Annotate Region' & menu_pid=$!
+CAPTURE_CONTENT=menu bash "$plugin_dir/dispatch-action.sh" annotate & menu_pid=$!
 CAPTURE_CONTENT=shortcut bash "$shortcut" & shortcut_pid=$!
 wait "$menu_pid"
 wait "$shortcut_pid"
 
-CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 bash "$plugin_dir/dispatch-action.sh" 'Capture › Annotate Region'
+CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 bash "$plugin_dir/dispatch-action.sh" annotate
 CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 bash "$shortcut"
-CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 bash "$plugin_dir/dispatch-action.sh" 'Capture › Annotate Region'
+CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 bash "$plugin_dir/dispatch-action.sh" annotate
 CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 bash "$shortcut"
 [[ "$(wc -l <"$SATTY_LOG")" -eq 4 ]]
 

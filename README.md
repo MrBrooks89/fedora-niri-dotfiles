@@ -548,7 +548,7 @@ Keyboard controls:
 | `Alt+Left` | Return to the category root |
 | `Escape` | Close the panel |
 
-The plugin keeps UI code in `panel.luau`, exact-string command dispatch in
+The plugin keeps UI code in `panel.luau`, stable action-ID dispatch in
 `dispatch-action.sh`, and capture operations in `capture-tools.sh`. Manifest
 changes such as `capture_keys` are loaded only when the plugin starts; reload it
 with:
