@@ -77,6 +77,7 @@ const checks: Check[] = [
   { name: "Noctalia command-center lint", requires: ["noctalia"], commands: [["noctalia", "plugins", "lint", "noctalia/plugins/command-center"]] },
   { name: "validation runner", commands: [[process.execPath, "test", "validation/validate.test.ts"]] },
   { name: "greeter login staging", commands: [[process.execPath, "test", "validation/greeter-login.test.ts"]] },
+  { name: "greeter vendor unit staging", commands: [[process.execPath, "test", "validation/greeter-user-sessions.test.ts"]] },
 ];
 
 const selected = values.check ? checks.filter(check => check.name === values.check) : checks;
