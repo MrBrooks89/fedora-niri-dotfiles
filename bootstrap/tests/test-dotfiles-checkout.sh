@@ -38,7 +38,8 @@ for path in webapps/fedora-web-app reminders/install.sh reminders/fedora-reminde
     install -D -m 755 /dev/null "source/$path"
 done
 for path in noctalia-greeter/greeter.toml noctalia-greeter/sync.toml \
-    noctalia-greeter/noctalia-greeter.conf noctalia-greeter/password-hint-contrast.patch; do
+    noctalia-greeter/noctalia-greeter.conf noctalia-greeter/password-hint-contrast.patch \
+    chatgpt/chatgpt.desktop; do
     install -D -m 644 /dev/null "source/$path"
 done
 git -C source add .
@@ -203,5 +204,52 @@ if [[ -r /etc/fedora-release && "$(rpm -E %fedora)" == 44 ]]; then
 fi
 [[ ! -e "$BOOTSTRAP_HOST_CHANGE" ]] || fail 'missing input advanced to host changes'
 [[ -z "$(find "$install_home" -mindepth 1 -print -quit)" ]] || fail 'bootstrap modified the fixture home'
+
+git clone -q ./source lightweight-reuse
+git -C source rm -q webapps/fedora-web-app reminders/fedora-reminder chatgpt/chatgpt.desktop
+git -C source -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Remove skipped applications'
+LIGHTWEIGHT=1
+EXTERNAL_DOTFILES_DIR=lightweight-reuse
+resolve_dotfiles_checkout
+(
+    export HOME="$scratch/lightweight-reuse-home"
+    mkdir -p "$HOME/.config" "$HOME/.local/bin" "$HOME/.local/share/applications"
+    before="$(git -C "$DOTFILES_DIR" rev-parse HEAD)"
+    for launcher in webapps/fedora-web-app reminders/fedora-reminder chatgpt/chatgpt.desktop; do
+        case "$launcher" in
+            webapps/*)
+                ln -s "$DOTFILES_DIR/niri" "$HOME/.config/niri"
+                link="$HOME/.local/bin/${launcher##*/}"
+                ;;
+            reminders/*)
+                rm -- "$HOME/.config/niri"
+                link="$HOME/.local/bin/${launcher##*/}"
+                ;;
+            chatgpt/*) link="$HOME/.local/share/applications/${launcher##*/}" ;;
+        esac
+        ln -s "$DOTFILES_DIR/$launcher" "$link"
+        if output="$(prepare_dotfiles_checkout 2>&1)"; then
+            fail "lightweight update broke the installed launcher $launcher"
+        fi
+        [[ "$output" == *'would break an installed launcher'*"$launcher"* ]] ||
+            fail "lightweight update did not explain the risk to $launcher"
+        [[ -f "$link" && "$(git -C "$DOTFILES_DIR" rev-parse HEAD)" == "$before" ]] ||
+            fail "lightweight rejection changed the installed launcher or checkout"
+        rm -- "$link"
+    done
+    prepare_dotfiles_checkout
+    [[ "$(git -C "$DOTFILES_DIR" rev-parse HEAD)" != "$before" ]] ||
+        fail 'lightweight update rejected absent launchers after their links were removed'
+)
+EXTERNAL_DOTFILES_DIR=lightweight-checkout
+REUSE_DOTFILES_CHECKOUT=0
+resolve_dotfiles_checkout
+prepare_dotfiles_checkout
+rm -- "$DOTFILES_DIR/configure-noctalia-greeter.sh"
+if output="$(validate_dotfiles_inputs 2>&1)"; then
+    fail 'lightweight profile accepted a checkout missing a greeter input'
+fi
+[[ "$output" == *'Required dotfiles input'*'configure-noctalia-greeter.sh'* ]] ||
+    fail 'lightweight profile did not identify the missing greeter input'
 
 printf 'Bootstrap checkout tests passed\n'

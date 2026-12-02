@@ -84,9 +84,25 @@ update_dotfiles_checkout() {
     if [[ "$REUSE_DOTFILES_CHECKOUT" -eq 1 ]]; then
         verify_dotfiles_origin || return
         git -C "$DOTFILES_DIR" fetch -- origin "refs/heads/$DOTFILES_BRANCH" || return
+        local niri_active=0 link path
+        local -a installed_inputs=()
         if [[ -L "$HOME/.config/niri" && -d "$HOME/.config/niri" &&
             "$(readlink -f -- "$HOME/.config/niri")" == "$DOTFILES_DIR/niri" ]]; then
-            update_active_dotfiles_checkout
+            niri_active=1
+        fi
+        if (( ${LIGHTWEIGHT:-0} )); then
+            for path in webapps/fedora-web-app reminders/fedora-reminder chatgpt/chatgpt.desktop; do
+                case "$path" in
+                    *.desktop) link="$HOME/.local/share/applications/${path##*/}" ;;
+                    *) link="$HOME/.local/bin/${path##*/}" ;;
+                esac
+                if [[ -L "$link" && "$(readlink -m -- "$link")" == "$DOTFILES_DIR/$path" ]]; then
+                    installed_inputs+=("$path")
+                fi
+            done
+        fi
+        if (( niri_active || ${#installed_inputs[@]} )); then
+            update_active_dotfiles_checkout "$niri_active" "${installed_inputs[@]}"
             return
         fi
         if git -C "$DOTFILES_DIR" show-ref --verify --quiet "refs/heads/$DOTFILES_BRANCH"; then
@@ -124,7 +140,7 @@ update_active_dotfiles_checkout() {
         fi
     fi
 
-    validate_active_dotfiles_update "$candidate" || return
+    validate_active_dotfiles_update "$candidate" "$@" || return
     if [[ "$current_ref" == "$branch_ref" ]]; then
         git -C "$DOTFILES_DIR" merge --ff-only "$candidate"
     elif git -C "$DOTFILES_DIR" show-ref --verify --quiet "$branch_ref"; then
@@ -137,15 +153,23 @@ update_active_dotfiles_checkout() {
 }
 
 validate_active_dotfiles_update() (
-    local candidate="$1" scratch
+    local candidate="$1" niri_active="$2" scratch path
+    shift 2
     scratch="$(mktemp -d)" || return
     trap 'rm -rf -- "$scratch"' EXIT
     set -o pipefail
 
     git -C "$DOTFILES_DIR" archive "$candidate" | tar -xf - -C "$scratch" || return
     ( DOTFILES_DIR="$scratch"; validate_dotfiles_inputs ) || return
+    for path in "$@"; do
+        if [[ ! -f "$scratch/$path" || ! -r "$scratch/$path" || -L "$scratch/$path" ]] ||
+            [[ "$path" != *.desktop && ! -x "$scratch/$path" ]]; then
+            printf 'ERROR: Checkout update would break an installed launcher: %s\n' "$path" >&2
+            return 1
+        fi
+    done
 
-    if ! git -C "$DOTFILES_DIR" diff --quiet HEAD "$candidate" -- niri; then
+    if (( niri_active )) && ! git -C "$DOTFILES_DIR" diff --quiet HEAD "$candidate" -- niri; then
         # Apply the pending tracked changes to a copy of the actual config, including ignored theme files.
         mkdir -- "$scratch/live" || return
         cp -a -- "$DOTFILES_DIR/niri" "$scratch/live/niri" || return
@@ -160,8 +184,11 @@ validate_active_dotfiles_update() (
 
 validate_dotfiles_inputs() {
     local path
-    for path in webapps/fedora-web-app reminders/install.sh reminders/fedora-reminder \
-        install-noctalia-greeter.sh configure-noctalia-greeter.sh; do
+    local -a executables=(install-noctalia-greeter.sh configure-noctalia-greeter.sh)
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        executables=(webapps/fedora-web-app reminders/install.sh reminders/fedora-reminder "${executables[@]}")
+    fi
+    for path in "${executables[@]}"; do
         if [[ ! -f "$DOTFILES_DIR/$path" || ! -x "$DOTFILES_DIR/$path" || -L "$DOTFILES_DIR/$path" ]]; then
             printf 'ERROR: Required dotfiles input is missing or not a regular executable: %s\n' "$DOTFILES_DIR/$path" >&2
             return 1

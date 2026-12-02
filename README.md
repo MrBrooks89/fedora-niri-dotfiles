@@ -182,6 +182,26 @@ The script automatically uses its own directory as the dotfiles source.
 It must be run as the intended desktop user, not with `sudo`; privileged steps
 prompt through `sudo` individually.
 
+To install the configured Niri and Noctalia desktop and graphical login with
+Firefox as the only browser provisioned by bootstrap:
+
+```bash
+./bootstrap-fedora44-niri-v3.sh --lightweight
+```
+
+The lightweight profile keeps Kitty, Zsh, Starship, eza, Neovim, btop, Dolphin,
+networking and firmware, DDC/CI, screenshots, clipboard, color picker, and OCR.
+It skips Chromium, managed Chromium web apps (including Outlook), LibreOffice,
+ChatGPT, Teams for Linux, Joplin, reminders, and standalone development packages
+such as Go, Ruff, and pip. It leaves previously installed software in place.
+Use individual flags to add features, including `--with-satty-copr` for Satty.
+GPU Screen Recorder is installed separately. `--lightweight` and `--all` are
+mutually exclusive. Add `--dry-run` to preview either profile.
+
+Both profiles use the same Niri and Noctalia configuration. Shortcuts and menu
+actions such as Mod+G for ChatGPT, Outlook, reminders, Satty annotation, and
+screen recording may still appear. They require the corresponding software.
+
 A fuller install:
 
 ```bash
@@ -252,7 +272,7 @@ If an alternate Niri configuration keeps a binding to
 executable `niri/screenshot.sh`. Bootstrap no longer generates that helper.
 
 The alternate repo must include these executable files and readable greeter
-inputs:
+inputs. With `--lightweight`, the web app and reminder files are optional.
 
 ```text
 webapps/fedora-web-app

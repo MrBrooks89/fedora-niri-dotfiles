@@ -78,10 +78,14 @@ EOF
     backup_and_link "$DOTFILES_DIR/btop"          "$HOME/.config/btop" || return
     backup_and_link "$DOTFILES_DIR/noctalia"      "$HOME/.config/noctalia" || return
     backup_and_link "$DOTFILES_DIR/satty"         "$HOME/.config/satty" || return
-    backup_and_link "$WEB_APP_SOURCE" "$HOME/.local/bin/fedora-web-app" || return
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        backup_and_link "$DOTFILES_DIR/webapps/fedora-web-app" "$HOME/.local/bin/fedora-web-app" || return
+    fi
     for skill_dir in "$DOTFILES_DIR"/codex/skills/*; do
         [[ -d "$skill_dir" ]] || continue
         backup_and_link "$skill_dir" "$HOME/.codex/skills/${skill_dir##*/}" || return
     done
-    backup_and_link "$DOTFILES_DIR/chatgpt/chatgpt.desktop" "$HOME/.local/share/applications/chatgpt.desktop"
+    if (( ! ${LIGHTWEIGHT:-0} )); then
+        backup_and_link "$DOTFILES_DIR/chatgpt/chatgpt.desktop" "$HOME/.local/share/applications/chatgpt.desktop" || return
+    fi
 }
