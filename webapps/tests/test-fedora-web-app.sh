@@ -84,6 +84,11 @@ cat > "$failure_bin/mv" <<'EOF'
 if [[ "${@: -1}" == "$WEB_APP_TEST_FAIL_DESTINATION" ]]; then
     exit 1
 fi
+if [[ "${@: -1}" == "${WEB_APP_TEST_INTERRUPT_DESTINATION:-}" && "${@: -2:1}" == */new.desktop ]]; then
+    /usr/bin/mv "$@" || exit
+    kill -TERM "$PPID"
+    exit
+fi
 exec /usr/bin/mv "$@"
 EOF
 chmod +x "$failure_bin/mv"
@@ -93,12 +98,18 @@ transaction_record="$TEST_DATA/fedora-web-apps/fedora-web-app-transaction.tsv"
 transaction_cli=(env HOME="$TEST_HOME" XDG_DATA_HOME="$TEST_DATA")
 transaction_fail=("${transaction_cli[@]}" "PATH=$failure_bin:$PATH"
     "WEB_APP_TEST_FAIL_DESTINATION=$transaction_record" "$WEB_APP")
+transaction_interrupt=("${transaction_cli[@]}" "PATH=$failure_bin:$PATH"
+    "WEB_APP_TEST_INTERRUPT_DESTINATION=$transaction_desktop" "$WEB_APP")
 expect_failure "${transaction_fail[@]}" add --id transaction --name Original --url https://example.com/old
 [[ ! -e "$transaction_desktop" && ! -e "$transaction_record" ]] || fail "Failed first add left a launcher or record."
+expect_failure "${transaction_interrupt[@]}" add --id transaction --name Original --url https://example.com/old
+[[ ! -e "$transaction_desktop" && ! -e "$transaction_record" ]] || fail "Interrupted first add left a launcher or record."
 "${transaction_cli[@]}" "$WEB_APP" add --id transaction --name Original --url https://example.com/old
 cp -- "$transaction_desktop" "$TEMP_DIR/original.desktop"
 expect_failure "${transaction_fail[@]}" add --id transaction --name Updated --url https://example.com/new
 cmp -s "$TEMP_DIR/original.desktop" "$transaction_desktop" || fail "Failed replacement changed the launcher."
+expect_failure "${transaction_interrupt[@]}" add --id transaction --name Updated --url https://example.com/new
+cmp -s "$TEMP_DIR/original.desktop" "$transaction_desktop" || fail "Interrupted replacement changed the launcher."
 grep -Fx $'transaction\tOriginal\thttps://example.com/old' < <("${transaction_cli[@]}" "$WEB_APP" list) >/dev/null ||
     fail "Failed replacement changed the record."
 transaction_browser="$TEMP_DIR/transaction browser"
