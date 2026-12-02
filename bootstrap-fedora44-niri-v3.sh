@@ -460,22 +460,6 @@ provision_desktop() {
         echo "    previous configs saved under: $BACKUP_DIR"
     fi
 
-    SCREENSHOT="$HOME/.config/niri/screenshot.sh"
-
-    if [[ ! -e "$SCREENSHOT" ]]; then
-        cat > "$SCREENSHOT" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-geometry="$(slurp)"
-[[ -n "$geometry" ]] || exit 0
-
-grim -g "$geometry" - | satty --no-window-decoration -f -
-EOF
-
-        chmod +x "$SCREENSHOT"
-    fi
-
     if [[ ! -e "$HOME/.zshrc" ]]; then
         cat > "$HOME/.zshrc" <<'EOF'
 export PATH="$HOME/.local/bin:$PATH"

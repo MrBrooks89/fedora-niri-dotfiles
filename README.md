@@ -45,8 +45,7 @@ fedora-niri-dotfiles/
 │   └── chatgpt.repo
 ├── kitty/
 ├── niri/
-│   ├── config.kdl
-│   └── screenshot.sh
+│   └── config.kdl
 ├── nvim/
 ├── noctalia/
 │   ├── config.toml
@@ -247,6 +246,10 @@ you invoke bootstrap. An existing destination must be a Git checkout whose
 checkout. A mismatch or a missing required input stops bootstrap before package,
 desktop, or home configuration changes. Without `--dotfiles-branch`, an existing
 checkout uses its current branch and a fresh clone uses the remote default branch.
+
+If an alternate Niri configuration keeps a binding to
+`~/.config/niri/screenshot.sh`, the alternate repository must ship its own
+executable `niri/screenshot.sh`. Bootstrap no longer generates that helper.
 
 The alternate repo must include these executable files and readable greeter
 inputs:
@@ -751,13 +754,17 @@ The capture implementation uses Niri for the focused window/output and
 Grim/Slurp for regions or all outputs. Satty handles annotation, `wl-copy`
 handles clipboard output, and Tesseract handles OCR.
 
-`Mod+S` opens the same region-to-Satty flow as **Capture → Annotate Region**.
-Both save to unique paths in the Screenshots folder and clean up when canceled.
+`Mod+S` and **Capture → Annotate Region** both run the command center's
+`annotate` action, which saves to unique paths in the Screenshots folder and
+cleans up when canceled.
+
 The underlying stack is:
 
 ```text
 slurp → grim → Satty
 ```
+
+`Print` opens Niri's native screenshot interface.
 
 Satty is provided through the `mineiro/satty` COPR rather than Fedora's default
 repositories. Enable that optional source and install Satty with:

@@ -50,7 +50,6 @@ const checks: Check[] = [
     "bootstrap/provisioning-plan.sh",
     "install-noctalia-greeter.sh",
     "configure-noctalia-greeter.sh",
-    "niri/screenshot.sh",
     "noctalia/plugins/command-center/dispatch-action.sh",
     "noctalia/plugins/command-center/capture-tools.sh",
     "noctalia/plugins/command-center/list-applications.sh",
