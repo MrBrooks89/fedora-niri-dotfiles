@@ -32,52 +32,52 @@ local nestedCategories = {
 }
 
 local actions = {
-    { id = "control-center", category = "system", title = "Control Center", glyph = "adjustments", dispatch = "System › Control Center" },
-    { id = "audio", category = "system", title = "Audio", glyph = "volume", dispatch = "System › Audio" },
-    { id = "network", category = "system", title = "Network", glyph = "wifi", dispatch = "System › Network" },
-    { id = "bluetooth", category = "system", title = "Bluetooth", glyph = "bluetooth", dispatch = "System › Bluetooth" },
-    { id = "activity", category = "system", title = "System Activity", glyph = "activity", dispatch = "System › System Activity" },
-    { id = "clipboard", category = "system", title = "Clipboard History", glyph = "clipboard", dispatch = "System › Clipboard History" },
-    { id = "caffeine", category = "system", title = "Toggle Caffeine", glyph = "coffee", dispatch = "System › Toggle Caffeine" },
-    { id = "dnd", category = "system", title = "Toggle Do Not Disturb", glyph = "bell-off", dispatch = "System › Toggle Do Not Disturb" },
+    { id = "control-center", category = "system", title = "Control Center", glyph = "adjustments" },
+    { id = "audio", category = "system", title = "Audio", glyph = "volume" },
+    { id = "network", category = "system", title = "Network", glyph = "wifi" },
+    { id = "bluetooth", category = "system", title = "Bluetooth", glyph = "bluetooth" },
+    { id = "activity", category = "system", title = "System Activity", glyph = "activity" },
+    { id = "clipboard", category = "system", title = "Clipboard History", glyph = "clipboard" },
+    { id = "caffeine", category = "system", title = "Toggle Caffeine", glyph = "coffee" },
+    { id = "dnd", category = "system", title = "Toggle Do Not Disturb", glyph = "bell-off" },
 
-    { id = "region", category = "capture", title = "Region Screenshot", glyph = "crop", dispatch = "Capture › Region Screenshot" },
-    { id = "window", category = "capture", title = "Focused Window Screenshot", glyph = "app-window", dispatch = "Capture › Focused Window Screenshot" },
-    { id = "output", category = "capture", title = "Focused Output Screenshot", glyph = "device-desktop", dispatch = "Capture › Focused Output Screenshot" },
-    { id = "all-outputs", category = "capture", title = "All Outputs Screenshot", glyph = "devices", dispatch = "Capture › All Outputs Screenshot" },
-    { id = "annotate", category = "capture", title = "Annotate Region", glyph = "pencil", dispatch = "Capture › Annotate Region" },
-    { id = "record", category = "capture", title = "Screen Recorder", glyph = "video", dispatch = "Capture › Screen Recorder" },
-    { id = "pause-recording", category = "capture", title = "Pause / Resume Recording", glyph = "player-pause", dispatch = "Capture › Pause / Resume Recording" },
-    { id = "color", category = "capture", title = "Color Picker", glyph = "color-picker", dispatch = "Capture › Color Picker" },
-    { id = "ocr", category = "capture", title = "OCR Region to Clipboard", glyph = "text-scan-2", dispatch = "Capture › OCR Region to Clipboard" },
-    { id = "screenshots", category = "capture", title = "Open Screenshots Folder", glyph = "folder", dispatch = "Capture › Open Screenshots Folder" },
+    { id = "region", category = "capture", title = "Region Screenshot", glyph = "crop" },
+    { id = "window", category = "capture", title = "Focused Window Screenshot", glyph = "app-window" },
+    { id = "output", category = "capture", title = "Focused Output Screenshot", glyph = "device-desktop" },
+    { id = "all-outputs", category = "capture", title = "All Outputs Screenshot", glyph = "devices" },
+    { id = "annotate", category = "capture", title = "Annotate Region", glyph = "pencil" },
+    { id = "record", category = "capture", title = "Screen Recorder", glyph = "video" },
+    { id = "pause-recording", category = "capture", title = "Pause / Resume Recording", glyph = "player-pause" },
+    { id = "color", category = "capture", title = "Color Picker", glyph = "color-picker" },
+    { id = "ocr", category = "capture", title = "OCR Region to Clipboard", glyph = "text-scan-2" },
+    { id = "screenshots", category = "capture", title = "Open Screenshots Folder", glyph = "folder" },
 
-    { id = "themes", category = "appearance", title = "Themes", glyph = "color-swatch", dispatch = "Appearance › Themes" },
-    { id = "wallpapers", category = "appearance", title = "Wallpapers", glyph = "photo", dispatch = "Appearance › Wallpapers" },
-    { id = "mode", category = "appearance", title = "Toggle Light/Dark Mode", glyph = "sun-moon", dispatch = "Appearance › Toggle Light/Dark Mode" },
-    { id = "settings", category = "appearance", title = "Noctalia Settings", glyph = "settings", dispatch = "Appearance › Noctalia Settings" },
+    { id = "themes", category = "appearance", title = "Themes", glyph = "color-swatch" },
+    { id = "wallpapers", category = "appearance", title = "Wallpapers", glyph = "photo" },
+    { id = "mode", category = "appearance", title = "Toggle Light/Dark Mode", glyph = "sun-moon" },
+    { id = "settings", category = "appearance", title = "Noctalia Settings", glyph = "settings" },
 
-    { id = "terminal", category = "tools", title = "Terminal", glyph = "terminal-2", dispatch = "Tools › Terminal" },
-    { id = "btop", category = "tools", title = "System Monitor (btop)", glyph = "chart-histogram", dispatch = "Tools › System Monitor (btop)" },
-    { id = "files", category = "tools", title = "File Manager", glyph = "folder", dispatch = "Tools › File Manager" },
-    { id = "niri-config", category = "tools", title = "Edit Niri Config", glyph = "file-settings", dispatch = "Tools › Edit Niri Config" },
-    { id = "noctalia-config", category = "tools", title = "Edit Noctalia Config", glyph = "file-settings", dispatch = "Tools › Edit Noctalia Config" },
-    { id = "updates", category = "tools", title = "Fedora Updates", glyph = "refresh", dispatch = "Tools › Fedora Updates" },
+    { id = "terminal", category = "tools", title = "Terminal", glyph = "terminal-2" },
+    { id = "btop", category = "tools", title = "System Monitor (btop)", glyph = "chart-histogram" },
+    { id = "files", category = "tools", title = "File Manager", glyph = "folder" },
+    { id = "niri-config", category = "tools", title = "Edit Niri Config", glyph = "file-settings" },
+    { id = "noctalia-config", category = "tools", title = "Edit Noctalia Config", glyph = "file-settings" },
+    { id = "updates", category = "tools", title = "Fedora Updates", glyph = "refresh" },
     { id = "sharing", category = "tools", title = "Sharing", subtitle = "Send files and messages to nearby devices", glyph = "share", childCategory = "sharing" },
-    { id = "reminder-5m", category = "tools", title = "Reminder in 5 Minutes", glyph = "clock", dispatch = "Tools › Reminder in 5 Minutes" },
-    { id = "reminder-15m", category = "tools", title = "Reminder in 15 Minutes", glyph = "clock", dispatch = "Tools › Reminder in 15 Minutes" },
-    { id = "reminder-30m", category = "tools", title = "Reminder in 30 Minutes", glyph = "clock", dispatch = "Tools › Reminder in 30 Minutes" },
-    { id = "reminders-list", category = "tools", title = "List Reminders", glyph = "list", dispatch = "Tools › List Reminders" },
-    { id = "reminders-clear", category = "tools", title = "Clear Reminders", glyph = "trash", dispatch = "Tools › Clear Reminders" },
+    { id = "reminder-5m", category = "tools", title = "Reminder in 5 Minutes", glyph = "clock" },
+    { id = "reminder-15m", category = "tools", title = "Reminder in 15 Minutes", glyph = "clock" },
+    { id = "reminder-30m", category = "tools", title = "Reminder in 30 Minutes", glyph = "clock" },
+    { id = "reminders-list", category = "tools", title = "List Reminders", glyph = "list" },
+    { id = "reminders-clear", category = "tools", title = "Clear Reminders", glyph = "trash" },
 
-    { id = "localsend", category = "sharing", title = "Open LocalSend", glyph = "share", dispatch = "Sharing › Open LocalSend" },
-    { id = "outlook-web-app", category = "sharing", title = "Open Outlook Web App", glyph = "mail", dispatch = "Sharing › Open Outlook Web App" },
+    { id = "localsend", category = "sharing", title = "Open LocalSend", glyph = "share" },
+    { id = "outlook-web-app", category = "sharing", title = "Open Outlook Web App", glyph = "mail" },
 
-    { id = "lock", category = "power", title = "Lock", glyph = "lock", dispatch = "Power › Lock" },
-    { id = "suspend", category = "power", title = "Suspend", glyph = "moon", dispatch = "Power › Suspend" },
-    { id = "logout", category = "power", title = "Log Out", glyph = "logout", dispatch = "Power › Log Out" },
-    { id = "restart", category = "power", title = "Restart", glyph = "reload", dispatch = "Power › Restart" },
-    { id = "shutdown", category = "power", title = "Shut Down", glyph = "power", dispatch = "Power › Shut Down" },
+    { id = "lock", category = "power", title = "Lock", glyph = "lock" },
+    { id = "suspend", category = "power", title = "Suspend", glyph = "moon" },
+    { id = "logout", category = "power", title = "Log Out", glyph = "logout" },
+    { id = "restart", category = "power", title = "Restart", glyph = "reload" },
+    { id = "shutdown", category = "power", title = "Shut Down", glyph = "power" },
 }
 
 local function splitTabs(line)
@@ -174,10 +174,14 @@ local function followSelection(itemCount)
     end
 end
 
+local function isAction(item)
+    return item.category ~= nil and item.childCategory == nil
+end
+
 local function itemIdentity(item)
     if item == nil then return nil end
     if item.path ~= nil then return "application:" .. item.id end
-    if item.dispatch ~= nil then return "action:" .. item.id end
+    if isAction(item) then return "action:" .. item.id end
     return "category:" .. item.id
 end
 
@@ -211,7 +215,7 @@ local function openCategory(category)
 end
 
 local function activateAction(action)
-    closeAndRun({ noctalia.pluginDir() .. "/dispatch-action.sh", action.dispatch })
+    closeAndRun({ noctalia.pluginDir() .. "/dispatch-action.sh", action.id })
 end
 
 local function activateApplication(application)
@@ -221,7 +225,7 @@ end
 local function activateItem(item)
     if item == nil then return end
     if item.path ~= nil then activateApplication(item)
-    elseif item.dispatch ~= nil then activateAction(item)
+    elseif isAction(item) then activateAction(item)
     elseif item.childCategory ~= nil then openCategory(categoryById(item.childCategory))
     elseif item.id ~= nil then openCategory(item) end
 end
@@ -372,7 +376,7 @@ render = function(precomputedItems)
     else
         for index, item in ipairs(items) do
             local selected = not keyboardContextVisible and index == selectedIndex
-            rows[#rows + 1] = (item.dispatch ~= nil or item.path ~= nil) and resultRow(item, selected) or categoryRow(item, selected)
+            rows[#rows + 1] = (isAction(item) or item.path ~= nil) and resultRow(item, selected) or categoryRow(item, selected)
         end
 
         if keyboardContextVisible then
@@ -385,7 +389,7 @@ render = function(precomputedItems)
             local firstContextIndex = math.max(1, selectedIndex - KEYBOARD_CONTEXT_ROWS + 1)
             for index = firstContextIndex, selectedIndex do
                 local item = items[index]
-                rows[#rows + 1] = (item.dispatch ~= nil or item.path ~= nil)
+                rows[#rows + 1] = (isAction(item) or item.path ~= nil)
                     and resultRow(item, index == selectedIndex, "keyboard-context-")
                     or categoryRow(item, index == selectedIndex)
             end

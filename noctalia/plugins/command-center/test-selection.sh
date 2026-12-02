@@ -2,8 +2,9 @@
 set -euo pipefail
 
 plugin_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-test_file="$(mktemp --suffix=.luau)"
-trap 'rm -f -- "$test_file"' EXIT
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+test_file="$scratch/test.luau"
 
 {
     cat <<'LUAU'
@@ -24,6 +25,7 @@ local panel = {
 local noctalia = {
     string = { trim = function(value) return string.match(value, "^%s*(.-)%s*$") end },
     fuzzyScore = function(pattern, text)
+        if pattern == "match-all-actions" then return 1 end
         return string.find(text, pattern, 1, true) and 1 or nil
     end,
     pluginDir = function() return "/test-plugin" end,
@@ -40,7 +42,8 @@ local noctalia = {
 }
 do
 LUAU
-    cat "$plugin_dir/panel.luau"
+    # Exercise a display-only rename against the real panel handlers.
+    sed 's/title = "Terminal"/title = "Shell Console"/' "$plugin_dir/panel.luau"
     cat <<'LUAU'
 end
 
@@ -131,8 +134,27 @@ input().onChange("screenshot")
 assert(selectedKey() and string.find(selectedKey(), "^action%-"), "search must still find desktop actions")
 onKey("return", true)
 assert(launched and launched[1] == "/test-plugin/dispatch-action.sh", "highlighted action must dispatch")
-print("command-center selection tests passed")
+launched = nil
+
+input().onChange("shell console")
+assert(selectedKey() == "action-terminal", "renamed display label must be searchable")
+onKey("return", true)
+expectLaunch("/test-plugin/dispatch-action.sh", "terminal")
+
+-- Exercise every executable row's click handler using the real search view.
+input().onChange("match-all-actions")
+local results = assert(find(rendered, function(node) return node.kind == "scroll" end))
+for _, row in ipairs(results.children) do
+    local id = row.props.key and string.match(row.props.key, "^action%-(.+)$")
+    if id then
+        row.props.onClick()
+        expectLaunch("/test-plugin/dispatch-action.sh", id)
+        print(id)
+    end
+end
 LUAU
 } > "$test_file"
 
-"${LUAU_BIN:-luau}" "$test_file"
+"${LUAU_BIN:-luau}" "$test_file" > "$scratch/action-ids"
+bash "$plugin_dir/tests/test-action-dispatch.sh" "$scratch/action-ids"
+printf 'command-center selection and action tests passed\n'
