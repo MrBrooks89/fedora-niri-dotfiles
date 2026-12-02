@@ -423,7 +423,7 @@ binds {
 
     // Screenshot
     Print hotkey-overlay-title="Take a Screenshot" { screenshot; }
-    Mod+S hotkey-overlay-title="Screenshot with grim + slurp" {spawn-sh "~/.config/niri/screenshot.sh";}
+    Mod+S hotkey-overlay-title="Annotate Region" { spawn-sh "exec \"$HOME/.config/noctalia/plugins/command-center/dispatch-action.sh\" annotate"; }
 
 
     Mod+Escape allow-inhibiting=false hotkey-overlay-title="Toggle Keyboard Shortcut Inhibition" { toggle-keyboard-shortcuts-inhibit; }

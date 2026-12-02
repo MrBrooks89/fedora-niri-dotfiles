@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-capture="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/capture-tools.sh"
-plugin_dir="${capture%/*}"
-shortcut="$(cd -- "$plugin_dir/../../.." && pwd)/niri/screenshot.sh"
+plugin_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+niri_config="$plugin_dir/../../../niri/config.kdl"
+shortcut_binding=$(sed -n '/^[[:space:]]*Mod+S[[:space:]]/p' "$niri_config")
+spawn_sh='^[[:space:]]*Mod\+S[[:space:]][^{]*\{[[:space:]]*spawn-sh "([^[:cntrl:]]*)";[[:space:]]*\}$'
+if [[ ! "$shortcut_binding" =~ $spawn_sh ]]; then
+    printf 'Expected a single Mod+S spawn-sh binding in %s\n' "$niri_config" >&2
+    exit 1
+fi
+# Decode the escaped quotes in the KDL string before running its shell command.
+shortcut=${BASH_REMATCH[1]//\\\"/\"}
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
-export HOME="$scratch/home"
+export HOME="$scratch/home with spaces %Y"
 export XDG_CONFIG_HOME="$scratch/alternate-config"
 export XDG_PICTURES_DIR="$scratch/Pictures with spaces %Y"
 export TMPDIR="$scratch/tmp"
@@ -27,6 +34,10 @@ EOF
 
 cat >"$scratch/bin/grim" <<'EOF'
 #!/bin/bash
+if [[ -n "${REGION_GRIM_LOG:-}" ]]; then
+    printf '%s\n' called >>"$REGION_GRIM_LOG"
+    [[ $# -eq 3 && "$1" == -g && "$2" == '0,0 2x2' ]] || exit 2
+fi
 if [[ "${@: -1}" == "-" ]]; then
     printf '%s' "$CAPTURE_CONTENT"
     exit
@@ -35,6 +46,7 @@ printf '%s' "$CAPTURE_CONTENT" >"${@: -1}"
 EOF
 cat >"$scratch/bin/slurp" <<'EOF'
 #!/bin/bash
+[[ $# -eq 1 && "$1" == -d ]] || exit 2
 [[ "${CANCEL_SELECTION:-0}" == 0 ]] || exit 1
 printf '0,0 2x2\n'
 EOF
@@ -96,20 +108,23 @@ for capture_content in first second third fourth; do
     [[ "$(cat -- "$destination")" == "$capture_content" ]]
 done
 
+unset XDG_PICTURES_DIR
 export SATTY_LOG="$scratch/satty.log"
+export REGION_GRIM_LOG="$scratch/region-grim.log"
 CAPTURE_CONTENT=menu bash "$plugin_dir/dispatch-action.sh" annotate & menu_pid=$!
-CAPTURE_CONTENT=shortcut bash "$shortcut" & shortcut_pid=$!
+CAPTURE_CONTENT=shortcut sh -c "$shortcut" & shortcut_pid=$!
 wait "$menu_pid"
 wait "$shortcut_pid"
 
 CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 bash "$plugin_dir/dispatch-action.sh" annotate
-CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 bash "$shortcut"
+CAPTURE_CONTENT=cancel CANCEL_ANNOTATION=1 sh -c "$shortcut"
 CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 bash "$plugin_dir/dispatch-action.sh" annotate
-CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 bash "$shortcut"
+CAPTURE_CONTENT=cancel CANCEL_SELECTION=1 sh -c "$shortcut"
+[[ "$(wc -l <"$REGION_GRIM_LOG")" -eq 4 ]]
 [[ "$(wc -l <"$SATTY_LOG")" -eq 4 ]]
 
-files=("$XDG_PICTURES_DIR/Screenshots/"*.png)
-[[ "${#files[@]}" -eq 6 ]]
+files=("$HOME/Pictures/Screenshots/"*.png)
+[[ "${#files[@]}" -eq 2 ]]
 for annotated in menu shortcut; do
     matches=0
     for image in "${files[@]}"; do
