@@ -10,6 +10,7 @@ local applicationLoadGeneration = 0
 local applicationRefreshPending = false
 local inputGeneration = 0
 local selectedIndex = 1
+local visibleItems = {}
 local scrollGeneration = 0
 local scrollToBottomRevision = 0
 local scrollAtBottom = false
@@ -175,15 +176,12 @@ end
 
 local function itemIdentity(item)
     if item == nil then return nil end
-    if item.path ~= nil then return "application:" .. item.id .. "\0" .. item.path end
+    if item.path ~= nil then return "application:" .. item.id end
     if item.dispatch ~= nil then return "action:" .. item.id end
     return "category:" .. item.id
 end
 
-local function restoreSelectedItem(identity)
-    if identity == nil then return end
-
-    local items = matchingItems()
+local function restoreSelectedItem(identity, items)
     for index, item in ipairs(items) do
         if itemIdentity(item) == identity then
             selectedIndex = index
@@ -312,16 +310,14 @@ local function onSearchChanged(value)
     render()
 end
 
-local function onSearchSubmitted(value)
-    query = value or ""
-    local items = matchingItems()
-    activateItem(items[selectedIndex] or items[1])
+local function activateSelection()
+    if isOpen then activateItem(visibleItems[selectedIndex]) end
 end
 
 function onKey(chord, pressed)
     if not pressed or not isOpen then return end
 
-    local items = matchingItems()
+    local items = visibleItems
     if chord == "down" and #items > 0 then
         selectedIndex = (selectedIndex % #items) + 1
         followSelection(#items)
@@ -331,7 +327,7 @@ function onKey(chord, pressed)
         followSelection(#items)
         render(items)
     elseif chord == "return" or chord == "right" then
-        activateItem(items[selectedIndex] or items[1])
+        activateSelection()
     elseif chord == "alt+left" and currentCategory ~= nil then
         goBack()
     end
@@ -360,6 +356,7 @@ render = function(precomputedItems)
     headerChildren[#headerChildren + 1] = ui.button({ glyph = "x", variant = "ghost", tooltip = "Close", onClick = function() panel.close() end })
 
     local items = precomputedItems or matchingItems()
+    visibleItems = items
     if #items == 0 then
         selectedIndex = 1
     elseif selectedIndex > #items then
@@ -408,7 +405,7 @@ render = function(precomputedItems)
                 focus = true,
                 flexGrow = 1,
                 onChange = onSearchChanged,
-                onSubmit = onSearchSubmitted,
+                onSubmit = activateSelection,
             }),
         }),
         ui.scroll({
@@ -450,7 +447,7 @@ startApplicationLoad = function()
             return
         end
 
-        local selectedIdentity = isOpen and itemIdentity(matchingItems()[selectedIndex]) or nil
+        local selectedIdentity = isOpen and itemIdentity(visibleItems[selectedIndex]) or nil
         local loaded = {}
         for line in string.gmatch(result.stdout or "", "[^\n]+") do
             local fields = splitTabs(line)
@@ -469,8 +466,9 @@ startApplicationLoad = function()
         applicationsLoaded = true
         if applicationRefreshPending then startApplicationLoad() end
         if isOpen then
-            restoreSelectedItem(selectedIdentity)
-            render()
+            local items = matchingItems()
+            restoreSelectedItem(selectedIdentity, items)
+            render(items)
         end
     end, 10000)
 end
