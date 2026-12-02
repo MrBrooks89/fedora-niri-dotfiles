@@ -25,6 +25,9 @@ sudo dnf install -y \
 git clone "$GREETER_REPOSITORY" "$build_dir/source"
 git -C "$build_dir/source" checkout --detach "$GREETER_REVISION"
 
+# Keep the password hint readable on the focused input across synced palettes.
+git -C "$build_dir/source" apply "$SCRIPT_DIR/noctalia-greeter/password-hint-contrast.patch"
+
 # The upstream wrapper currently hard-codes /usr/share even when Meson is given
 # a /usr/local prefix. Keep the wrapper aligned with this source installation.
 sed -i \
