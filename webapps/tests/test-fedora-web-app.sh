@@ -77,6 +77,54 @@ grep -Fx -- '--ozone-platform=wayland' "$launch_log" >/dev/null || fail "Wayland
 grep -Fx -- '--app=https://outlook.cloud.microsoft/mail/' "$launch_log" >/dev/null || fail "App URL argument mismatch."
 
 command -v gio >/dev/null 2>&1 || fail "gio is required for the desktop-entry argv round-trip test."
+failure_bin="$TEMP_DIR/failure bin"
+mkdir -p "$failure_bin"
+cat > "$failure_bin/mv" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${@: -1}" == "$WEB_APP_TEST_FAIL_DESTINATION" ]]; then
+    exit 1
+fi
+exec /usr/bin/mv "$@"
+EOF
+chmod +x "$failure_bin/mv"
+
+transaction_desktop="$TEST_DATA/applications/fedora-web-app-transaction.desktop"
+transaction_record="$TEST_DATA/fedora-web-apps/fedora-web-app-transaction.tsv"
+transaction_cli=(env HOME="$TEST_HOME" XDG_DATA_HOME="$TEST_DATA")
+transaction_fail=("${transaction_cli[@]}" "PATH=$failure_bin:$PATH"
+    "WEB_APP_TEST_FAIL_DESTINATION=$transaction_record" "$WEB_APP")
+expect_failure "${transaction_fail[@]}" add --id transaction --name Original --url https://example.com/old
+[[ ! -e "$transaction_desktop" && ! -e "$transaction_record" ]] || fail "Failed first add left a launcher or record."
+"${transaction_cli[@]}" "$WEB_APP" add --id transaction --name Original --url https://example.com/old
+cp -- "$transaction_desktop" "$TEMP_DIR/original.desktop"
+expect_failure "${transaction_fail[@]}" add --id transaction --name Updated --url https://example.com/new
+cmp -s "$TEMP_DIR/original.desktop" "$transaction_desktop" || fail "Failed replacement changed the launcher."
+grep -Fx $'transaction\tOriginal\thttps://example.com/old' < <("${transaction_cli[@]}" "$WEB_APP" list) >/dev/null ||
+    fail "Failed replacement changed the record."
+transaction_browser="$TEMP_DIR/transaction browser"
+mkdir -p "$transaction_browser"
+ln -s -- "$WEB_APP" "$transaction_browser/fedora-web-app"
+verify_transaction_launch() {
+    local expected_url="$1"
+    local attempt
+    rm -f -- "$launch_log"
+    "${transaction_cli[@]}" WEB_APP_BROWSER="$browser_dir/chromium-browser" WEB_APP_TEST_LOG="$launch_log" \
+        PATH="$transaction_browser:$PATH" gio launch "$transaction_desktop"
+    for attempt in {1..20}; do
+        if [[ -s "$launch_log" ]] && grep -Fx -- "--app=$expected_url" "$launch_log" >/dev/null; then
+            return
+        fi
+        sleep 0.1
+    done
+    fail "Launcher did not open $expected_url."
+}
+verify_transaction_launch https://example.com/old
+"${transaction_cli[@]}" "$WEB_APP" add --id transaction --name Updated --url https://example.com/new
+grep -Fx 'Name=Updated' "$transaction_desktop" >/dev/null || fail "Retry did not update the launcher."
+grep -Fx $'transaction\tUpdated\thttps://example.com/new' < <("${transaction_cli[@]}" "$WEB_APP" list) >/dev/null ||
+    fail "Retry did not update the record."
+verify_transaction_launch https://example.com/new
+
 special_manager_dir="$TEMP_DIR/"'manager %f %Z \ " $ `'
 special_manager="$special_manager_dir/fedora-web-app"
 special_home="$TEMP_DIR/special home"
@@ -214,8 +262,10 @@ if wait "$race_pid"; then
 fi
 [[ -z "$(find "$race_external" -mindepth 1 -print -quit)" ]] || \
     fail "Directory-swap race wrote to the external target."
-[[ -z "$(find "$race_data" -name '.fedora-web-app-race.tsv.*' -print -quit)" ]] || \
-    fail "Directory-swap race left temporary metadata residue."
+[[ -z "$(find "$race_data/fedora-web-app-tmp" -mindepth 1 -print -quit)" ]] ||
+    fail "Directory-swap race left temporary staging residue."
+[[ ! -e "$race_data/applications/fedora-web-app-race.desktop" ]] ||
+    fail "Directory-swap race left a launcher."
 
 list_output="$(env HOME="$TEST_HOME" XDG_DATA_HOME="$TEST_DATA" "$WEB_APP" list)"
 [[ "$list_output" == *$'outlook\tOutlook\thttps://outlook.cloud.microsoft/mail/'* ]] || fail "List output mismatch."
