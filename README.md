@@ -340,9 +340,9 @@ Noctalia Greeter (pinned source build)
 
 The bootstrap builds the official Noctalia Greeter revision pinned in
 `install-noctalia-greeter.sh`, installs its binaries under `/usr/local`, and
-configures greetd to launch Niri. Stable appearance, authentication, and
-session defaults live in `noctalia-greeter/greeter.toml`; the login user is
-discovered and inserted into the installed copy. Noctalia's
+configures greetd to launch Niri. Stable appearance and authentication settings
+live in `noctalia-greeter/greeter.toml`. The configure script stages the detected
+login account and the Niri session into both configurations. Noctalia's
 `greeter-sync` command owns mutable theme, wallpaper, and output state in
 `/var/lib/noctalia-greeter/sync.toml`. On first install, the tracked
 `noctalia-greeter/sync.toml` seeds the pinned greeter's visible Shutdown and

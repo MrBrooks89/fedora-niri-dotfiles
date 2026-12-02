@@ -2,7 +2,7 @@
 # Last-used session lives in sync.toml; UI/Sync also fall back to sync.toml for scheme
 # and output layout/transforms when not set here. Session power actions/menu entries are
 # Sync-only; the tracked sync.toml seeds the supported Shutdown and Restart controls.
-# [session] default, [user] default
+# Login defaults are staged by configure-noctalia-greeter.sh.
 # [appearance] scheme, password_style, hide_logo, theme_mode, corner_radius_scale, font_family
 # [appearance.palette] full color role table, [appearance.wallpaper] path/fill_mode/fill_color
 # [appearance.wallpapers.<connector>] per-output wallpaper overrides
@@ -31,9 +31,3 @@ timeout = 300
 [keyboard]
 layout = "us"
 numlock = true
-
-[session]
-default = "Niri"
-
-[user]
-default = ""
