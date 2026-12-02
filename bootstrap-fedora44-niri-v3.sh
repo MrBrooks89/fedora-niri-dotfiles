@@ -100,6 +100,7 @@ Options:
 Default dotfiles behavior:
   If no --dotfiles-repo is supplied, the script uses the directory that
   contains this script as the dotfiles source.
+  Alternate checkouts require Git to be installed before applying the plan.
 
 Alternate repo example:
   ./bootstrap-fedora44-niri-v3.sh \
@@ -181,31 +182,20 @@ BACKUP_DIR="$HOME/.dotfiles-backup-$timestamp"
 
 source "$SCRIPT_DIR/bootstrap/dotfiles-checkout.sh"
 source "$SCRIPT_DIR/bootstrap/activate-dotfiles.sh"
-resolve_dotfiles_checkout
+source "$SCRIPT_DIR/bootstrap/download-installers.sh"
+source "$SCRIPT_DIR/bootstrap/provisioning-plan.sh"
 
-if [[ "$DRY_RUN" -eq 1 ]]; then
+build_provisioning_plan
+if (( DRY_RUN )); then
+    resolve_dotfiles_checkout
     echo "==> DRY RUN: no changes will be made. Planned actions:"
-    echo "  - dnf upgrade --refresh, then base CLI/dev/networking packages"
-    echo "  - Enable NetworkManager; reload Intel iwlwifi if Intel wireless present"
-    echo "  - Install niri/Noctalia desktop components; enable power-profiles-daemon"
-    echo "  - Install ChatGPT (OpenAI RPM repo), Teams for Linux, Joplin (COPR)"
-    echo "  - Install Starship; set zsh login shell; create XDG dirs"
-    echo "  - Install Rosé Pine cursor theme system-wide; set GTK dark + portals"
-    [[ "$WITH_SATTY_COPR" -eq 1 ]] && echo "  - [--with-satty-copr] Install Satty from COPR"
-    [[ "$WITH_NERD_FONT" -eq 1 ]] && echo "  - [--with-nerd-font] Install JetBrainsMono Nerd Font"
-    [[ "$WITH_GAMING" -eq 1 ]] && echo "  - [--with-gaming] RPM Fusion, Steam, LACT, Heroic, controller modules"
-    [[ "$WITH_LOCALSEND" -eq 1 ]] && echo "  - [--with-localsend] LocalSend flatpak + firewalld ports"
-    [[ "$WITH_CODEX" -eq 1 ]] && echo "  - [--with-codex] Codex CLI + CodexBar"
-    [[ "$WITH_DOCKER" -eq 1 ]] && echo "  - [--with-docker] Docker CE + docker group"
-    [[ "$WITH_CONTAINERLAB" -eq 1 ]] && echo "  - [--with-containerlab] containerlab + clab_admins group"
-    [[ "$CONFIGURE_GITHUB" -eq 1 ]] && echo "  - [--configure-github] Git identity + gh auth (interactive)"
-    [[ "$CONFIGURE_NETWORK" -eq 1 ]] && echo "  - [--configure-network] Static IP $STATIC_IP via nmcli (interactive)"
     report_dotfiles_checkout
-    echo "  - Link configs (backups to $BACKUP_DIR), seed themes, provision web apps"
-    echo "  - Install + configure Noctalia Greeter; enable greetd + graphical.target"
-    echo "  - Interactive steps (GitHub auth, network) still require a terminal"
+    preview_provisioning_plan
     exit 0
 fi
+
+check_provisioning_terminal
+resolve_dotfiles_checkout
 
 ensure_install_user_group() {
     local group_name="$1"
@@ -233,114 +223,110 @@ fi
 CURRENT_MAJOR="$(rpm -E %fedora)"
 if [[ "$CURRENT_MAJOR" != "$FEDORA_MAJOR" ]]; then
     echo "WARNING: written for Fedora $FEDORA_MAJOR; detected Fedora $CURRENT_MAJOR."
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-        echo "         (dry run: skipping the continue prompt)"
-    else
-        read -r -p "Continue anyway? [y/N] " answer
-        [[ "$answer" =~ ^[Yy]$ ]] || exit 1
-    fi
+    read -r -p "Continue anyway? [y/N] " answer
+    [[ "$answer" =~ ^[Yy]$ ]] || exit 1
 fi
 
 echo "==> Selected dotfiles checkout"
 report_dotfiles_checkout
+prepare_dotfiles_checkout
+WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
 
-echo "==> Updating Fedora"
-sudo dnf -y upgrade --refresh
+update_fedora() {
+    echo "==> Updating Fedora"
+    sudo dnf -y upgrade --refresh
+}
 
-echo "==> Installing base CLI/development/networking utilities"
-sudo dnf -y install \
-    zsh git curl wget vim-enhanced nano tmux btop \
-    neovim eza \
-    python3 python3-pip ruff gcc gcc-c++ make \
-    dnf-plugins-core \
-    unzip tar rsync jq ripgrep fd-find \
-    pciutils usbutils rfkill \
-    NetworkManager \
-    NetworkManager-wifi \
-    wpa_supplicant \
-    wireless-regdb \
-    linux-firmware \
-    iwlwifi-mvm-firmware \
-    jetbrains-mono-fonts \
-    zsh-autosuggestions \
-    zsh-syntax-highlighting \
-    google-noto-color-emoji-fonts \
-    unzip \
-    golang
+install_base_utilities() {
+    echo "==> Installing base CLI/development/networking utilities"
+    sudo dnf -y install \
+        zsh git curl wget vim-enhanced nano tmux btop \
+        neovim eza \
+        python3 python3-pip ruff gcc gcc-c++ make \
+        dnf-plugins-core \
+        unzip tar rsync jq ripgrep fd-find \
+        pciutils usbutils rfkill \
+        NetworkManager \
+        NetworkManager-wifi \
+        wpa_supplicant \
+        wireless-regdb \
+        linux-firmware \
+        iwlwifi-mvm-firmware \
+        jetbrains-mono-fonts \
+        zsh-autosuggestions \
+        zsh-syntax-highlighting \
+        google-noto-color-emoji-fonts \
+        unzip \
+        golang
+}
 
-echo "==> Enabling NetworkManager"
-sudo systemctl enable --now NetworkManager
+configure_network_manager() {
+    echo "==> Enabling NetworkManager"
+    sudo systemctl enable --now NetworkManager
 
-echo "==> Loading/reloading Intel iwlwifi driver if Intel wireless hardware is present"
-if command -v lspci >/dev/null 2>&1 && \
-   lspci -nn | grep -qiE 'Intel Corporation.*(Network controller|Wireless|Wi-Fi)'; then
+    echo "==> Loading/reloading Intel iwlwifi driver if Intel wireless hardware is present"
+    if command -v lspci >/dev/null 2>&1 && \
+       lspci -nn | grep -qiE 'Intel Corporation.*(Network controller|Wireless|Wi-Fi)'; then
 
-    # Reload after firmware install so Wi-Fi can become available immediately
-    # without requiring the first reboot. Non-fatal: the module loads at the
-    # next boot regardless, and a failed reload must not abort the bootstrap.
-    sudo modprobe -r iwlwifi 2>/dev/null || true
-    sudo modprobe iwlwifi 2>/dev/null || \
-        echo "    WARNING: iwlwifi reload failed; it will load at next boot."
-    sleep 2
+        # Reload after firmware install so Wi-Fi can become available immediately
+        # without requiring the first reboot. Non-fatal: the module loads at the
+        # next boot regardless, and a failed reload must not abort the bootstrap.
+        sudo modprobe -r iwlwifi 2>/dev/null || true
+        sudo modprobe iwlwifi 2>/dev/null || \
+            echo "    WARNING: iwlwifi reload failed; it will load at next boot."
+        sleep 2
 
-    nmcli radio wifi on 2>/dev/null || true
+        nmcli radio wifi on 2>/dev/null || true
 
-    echo "    Intel wireless status:"
-    nmcli device status || true
-fi
+        echo "    Intel wireless status:"
+        nmcli device status || true
+    fi
+}
 
-echo "==> Installing niri/Noctalia desktop components"
-sudo dnf -y install \
-    niri noctalia kitty firefox chromium dolphin libnotify desktop-file-utils \
-    libcanberra-gtk3 sound-theme-freedesktop \
-    pipewire wireplumber \
-    xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-kde \
-    xdg-user-dirs \
-    polkit \
-    power-profiles-daemon \
-    grim slurp wl-clipboard tesseract tesseract-langpack-eng ddcutil i2c-tools \
-    libreoffice
+install_desktop_packages() {
+    echo "==> Installing niri/Noctalia desktop components"
+    sudo dnf -y install \
+        niri noctalia kitty firefox chromium dolphin libnotify desktop-file-utils \
+        libcanberra-gtk3 sound-theme-freedesktop \
+        pipewire wireplumber \
+        xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-kde \
+        xdg-user-dirs \
+        polkit \
+        power-profiles-daemon \
+        grim slurp wl-clipboard tesseract tesseract-langpack-eng ddcutil i2c-tools \
+        libreoffice
 
-echo "==> Enabling power-profiles-daemon"
-sudo systemctl enable --now power-profiles-daemon
+    echo "==> Enabling power-profiles-daemon"
+    sudo systemctl enable --now power-profiles-daemon
+}
 
-echo "==> Installing ChatGPT from the official OpenAI RPM repository"
-sudo install -m 0644 \
-    "$SCRIPT_DIR/chatgpt/RPM-GPG-KEY-chatgpt" \
-    /etc/pki/rpm-gpg/RPM-GPG-KEY-chatgpt
-sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-chatgpt
-sudo install -m 0644 \
-    "$SCRIPT_DIR/chatgpt/chatgpt.repo" \
-    /etc/yum.repos.d/chatgpt.repo
-sudo dnf -y install chatgpt
+install_chatgpt() {
+    echo "==> Installing ChatGPT from the official OpenAI RPM repository"
+    sudo install -m 0644 \
+        "$SCRIPT_DIR/chatgpt/RPM-GPG-KEY-chatgpt" \
+        /etc/pki/rpm-gpg/RPM-GPG-KEY-chatgpt
+    sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-chatgpt
+    sudo install -m 0644 \
+        "$SCRIPT_DIR/chatgpt/chatgpt.repo" \
+        /etc/yum.repos.d/chatgpt.repo
+    sudo dnf -y install chatgpt
+}
 
-echo "==> Enabling DDC/CI access for external monitor brightness controls"
-echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf >/dev/null
-# Non-fatal: boot-time loading is staged via modules-load.d above.
-sudo modprobe i2c-dev 2>/dev/null || \
-    echo "    WARNING: i2c-dev not loaded now; it will load at next boot."
+configure_ddc() {
+    echo "==> Enabling DDC/CI access for external monitor brightness controls"
+    echo i2c-dev | sudo tee /etc/modules-load.d/i2c-dev.conf >/dev/null
+    # Non-fatal: boot-time loading is staged via modules-load.d above.
+    sudo modprobe i2c-dev 2>/dev/null || \
+        echo "    WARNING: i2c-dev not loaded now; it will load at next boot."
+}
 
-echo "==> Installing Teams for Linux from its official repository"
-teams_signing_key="$(mktemp --suffix=-teams-for-linux.asc)"
-trap 'rm -f "$teams_signing_key"' EXIT
+install_joplin() {
+    echo "==> Installing Joplin from taw/joplin COPR"
+    sudo dnf -y copr enable taw/joplin
+    sudo dnf -y install joplin
+}
 
-curl -1sSfL \
-    -o "$teams_signing_key" \
-    https://repo.teamsforlinux.de/teams-for-linux.asc
-sudo rpm --import "$teams_signing_key"
-sudo curl -1sSfL \
-    -o /etc/yum.repos.d/teams-for-linux.repo \
-    https://repo.teamsforlinux.de/rpm/teams-for-linux.repo
-sudo dnf -y install teams-for-linux
-
-rm -f "$teams_signing_key"
-trap - EXIT
-
-echo "==> Installing Joplin from taw/joplin COPR"
-sudo dnf -y copr enable taw/joplin
-sudo dnf -y install joplin
-
-if [[ "$WITH_LOCALSEND" -eq 1 ]]; then
+install_localsend() {
     echo "==> Installing LocalSend from Flathub"
     sudo dnf -y install flatpak firewalld
     flatpak remote-add --user --if-not-exists \
@@ -373,17 +359,10 @@ if [[ "$WITH_LOCALSEND" -eq 1 ]]; then
                 --add-port="$localsend_port"
         fi
     done
-else
-    echo "NOTE: LocalSend not installed. Use --with-localsend to install it from Flathub."
-fi
+}
 
-if [[ "$CONFIGURE_GITHUB" -eq 1 ]]; then
+configure_github() {
     echo "==> Configuring Git identity and GitHub CLI"
-
-    if [[ ! -t 0 ]]; then
-        echo "ERROR: --configure-github requires an interactive terminal." >&2
-        exit 1
-    fi
 
     sudo dnf -y install gh
 
@@ -411,232 +390,80 @@ if [[ "$CONFIGURE_GITHUB" -eq 1 ]]; then
     fi
 
     gh auth setup-git
-fi
+}
 
-echo "==> Installing Starship"
-mkdir -p "$HOME/.local/bin"
+install_starship() {
+    echo "==> Installing Starship"
+    mkdir -p "$HOME/.local/bin"
 
-if ! command -v starship >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/starship" ]]; then
-    curl -sS https://starship.rs/install.sh | \
-        sh -s -- -y -b "$HOME/.local/bin"
-fi
+    if ! command -v starship >/dev/null 2>&1 && [[ ! -x "$HOME/.local/bin/starship" ]]; then
+        curl -sS https://starship.rs/install.sh | \
+            sh -s -- -y -b "$HOME/.local/bin"
+    fi
 
-if [[ ! -f "$HOME/.zprofile" ]]; then
-    cat > "$HOME/.zprofile" <<'EOF'
+    if [[ ! -f "$HOME/.zprofile" ]]; then
+        cat > "$HOME/.zprofile" <<'EOF'
 export PATH="$HOME/.local/bin:$PATH"
 EOF
-elif ! grep -Fq '$HOME/.local/bin' "$HOME/.zprofile"; then
-    cat >> "$HOME/.zprofile" <<'EOF'
+    elif ! grep -Fq '$HOME/.local/bin' "$HOME/.zprofile"; then
+        cat >> "$HOME/.zprofile" <<'EOF'
 
 # User-local binaries
 export PATH="$HOME/.local/bin:$PATH"
 EOF
-fi
+    fi
 
 export PATH="$HOME/.local/bin:$PATH"
+}
 
-if [[ "$WITH_NERD_FONT" -eq 1 ]]; then
-    echo "==> Installing JetBrainsMono Nerd Font"
-
-    FONT_DIR="$HOME/.local/share/fonts/JetBrainsMonoNerd"
-    mkdir -p "$FONT_DIR"
-
-    tmp_font="$(mktemp --suffix=.tar.xz)"
-    trap 'rm -f "$tmp_font"' EXIT
-
-    curl -fL \
-        "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz" \
-        -o "$tmp_font"
-
-    tar -xJf "$tmp_font" -C "$FONT_DIR"
-    rm -f "$tmp_font"
-    trap - EXIT
-
-    fc-cache -f "$FONT_DIR"
-else
-    echo "NOTE: Fedora JetBrains Mono is installed."
-    echo "      Use --with-nerd-font if your prompt/icons need Nerd Font glyphs."
-fi
-
-if [[ "$WITH_GAMING" -eq 1 ]]; then
-    echo "==> Installing ProtonUp-rs"
-
-    case "$(uname -m)" in
-        x86_64)
-            ARCH="amd64"
-            ;;
-        aarch64)
-            ARCH="arm64"
-            ;;
-        *)
-            echo "ERROR: Unsupported architecture for ProtonUp-rs: $(uname -m)" >&2
-            exit 1
-            ;;
-    esac
-
-    FILE="protonup-rs-linux-$ARCH.tar.gz"
-    TMP_DIR="$(mktemp -d)"
-
-    curl -fL \
-        --connect-timeout 60 \
-        "https://github.com/auyer/Protonup-rs/releases/latest/download/$FILE" \
-        -o "$TMP_DIR/$FILE"
-
-    tar -xzf "$TMP_DIR/$FILE" -C "$TMP_DIR"
-
-    mkdir -p "$HOME/.local/bin"
-
-    install -m 755 \
-        "$TMP_DIR/protonup-rs" \
-        "$HOME/.local/bin/protonup-rs"
-
-    rm -rf "$TMP_DIR"
-
-    echo "    Installed: $HOME/.local/bin/protonup-rs"
-else
-    echo "NOTE: Gaming software not installed. Use --with-gaming if needed."
-fi
-
-if [[ "$WITH_CODEX" -eq 1 ]]; then
+install_codex() {
     echo "==> Installing OpenAI Codex CLI"
     sudo dnf -y install nodejs npm
     npm install --global --prefix "$HOME/.local" @openai/codex
+    install_codexbar
+}
 
-    echo "==> Installing CodexBar CLI for the Noctalia usage widget"
+prepare_desktop() {
+    echo "==> Setting Zsh as login shell"
+    ZSH_PATH="$(command -v zsh)"
 
-    case "$(uname -m)" in
-        x86_64)  CODEXBAR_ARCH="x86_64" ;;
-        aarch64) CODEXBAR_ARCH="aarch64" ;;
-        *)
-            echo "ERROR: Unsupported architecture for CodexBar: $(uname -m)" >&2
-            exit 1
-            ;;
-    esac
-
-    CODEXBAR_RELEASE_JSON="$(curl -fsSL \
-        https://api.github.com/repos/steipete/CodexBar/releases/latest)"
-    CODEXBAR_TAG="$(jq -r '.tag_name' <<<"$CODEXBAR_RELEASE_JSON")"
-    CODEXBAR_ASSET="CodexBarCLI-${CODEXBAR_TAG}-linux-${CODEXBAR_ARCH}.tar.gz"
-    CODEXBAR_URL="$(jq -r --arg name "$CODEXBAR_ASSET" \
-        '.assets[] | select(.name == $name) | .browser_download_url' \
-        <<<"$CODEXBAR_RELEASE_JSON")"
-    CODEXBAR_SHA_URL="$(jq -r --arg name "${CODEXBAR_ASSET}.sha256" \
-        '.assets[] | select(.name == $name) | .browser_download_url' \
-        <<<"$CODEXBAR_RELEASE_JSON")"
-
-    if [[ -z "$CODEXBAR_URL" || -z "$CODEXBAR_SHA_URL" ]]; then
-        echo "ERROR: Could not find the CodexBar Linux release assets." >&2
-        exit 1
+    if [[ "${SHELL:-}" != "$ZSH_PATH" ]]; then
+        chsh -s "$ZSH_PATH"
     fi
 
-    CODEXBAR_TMP="$(mktemp -d)"
-    curl -fL "$CODEXBAR_URL" -o "$CODEXBAR_TMP/$CODEXBAR_ASSET"
-    curl -fL "$CODEXBAR_SHA_URL" -o "$CODEXBAR_TMP/$CODEXBAR_ASSET.sha256"
-    (
-        cd "$CODEXBAR_TMP"
-        sha256sum -c "$CODEXBAR_ASSET.sha256"
-        tar -xzf "$CODEXBAR_ASSET"
-    )
-    CODEXBAR_BIN="$CODEXBAR_TMP/CodexBarCLI"
-    CODEXBAR_BUNDLE="$CODEXBAR_TMP/CodexBar_CodexBarCore.bundle"
-    if [[ ! -x "$CODEXBAR_BIN" || ! -d "$CODEXBAR_BUNDLE" ]]; then
-        echo "ERROR: CodexBar executable or resource bundle missing from archive." >&2
-        exit 1
+    echo "==> Creating base XDG directories"
+    mkdir -p \
+        "$HOME/.config" \
+        "$HOME/.config/xdg-desktop-portal" \
+        "$HOME/Pictures/Screenshots"
+}
+
+configure_cursor() {
+    echo "==> Setting Rosé Pine cursor theme"
+
+    gsettings set org.gnome.desktop.interface cursor-theme 'BreezeX-RosePine-Linux'
+    gsettings set org.gnome.desktop.interface cursor-size 24
+}
+
+provision_desktop() {
+    activate_dotfiles
+
+    echo "==> Provisioning the Outlook web app"
+    "$WEB_APP_SOURCE" preset outlook
+
+    echo "==> Installing Fedora reminder service"
+    "$DOTFILES_DIR/reminders/install.sh"
+
+    update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
+
+    if [[ -d "$BACKUP_DIR" ]]; then
+        echo "    previous configs saved under: $BACKUP_DIR"
     fi
 
-    # The Linux release contains a CodexBarCLI executable, a lowercase symlink,
-    # and a Swift resource bundle that must remain beside the executable.
-    CODEXBAR_INSTALL_DIR="$HOME/.local/lib/codexbar/$CODEXBAR_TAG"
-    mkdir -p "$CODEXBAR_INSTALL_DIR" "$HOME/.local/bin"
-    install -m 755 "$CODEXBAR_BIN" "$CODEXBAR_INSTALL_DIR/CodexBarCLI"
-    cp -a "$CODEXBAR_BUNDLE" "$CODEXBAR_INSTALL_DIR/"
-    ln -sfn "$CODEXBAR_INSTALL_DIR/CodexBarCLI" "$HOME/.local/bin/codexbar"
-    rm -rf -- "$CODEXBAR_TMP"
+    SCREENSHOT="$HOME/.config/niri/screenshot.sh"
 
-    "$HOME/.local/bin/codexbar" config enable --provider codex
-
-    echo "    Codex and CodexBar are installed. Run 'codex' once to sign in."
-    echo "    Install CodexBar Meter from Noctalia Settings -> Plugins, then"
-    echo "    add 'salemsayed/codexbar-meter:bar' to the desired bar section."
-else
-    echo "NOTE: Codex tooling not installed. Use --with-codex if wanted."
-fi
-
-echo "==> Setting Zsh as login shell"
-ZSH_PATH="$(command -v zsh)"
-
-if [[ "${SHELL:-}" != "$ZSH_PATH" ]]; then
-    chsh -s "$ZSH_PATH"
-fi
-
-echo "==> Creating base XDG directories"
-mkdir -p \
-    "$HOME/.config" \
-    "$HOME/.config/xdg-desktop-portal" \
-    "$HOME/Pictures/Screenshots"
-
-echo "==> Installing Rosé Pine cursor theme"
-
-# System-wide so the greetd greeter user can resolve the theme; xcursor
-# matches by directory name.
-ROSE_PINE_CURSOR_DIR="/usr/share/icons/BreezeX-RosePine-Linux"
-ROSE_PINE_CURSOR_URL="https://github.com/rose-pine/cursors/releases/latest/download/BreezeX-RosePine-Linux.tar.xz"
-
-if [[ ! -d "$ROSE_PINE_CURSOR_DIR" ]]; then
-    TMP_CURSOR="$(mktemp --suffix=.tar.xz)"
-    trap 'rm -f "$TMP_CURSOR"' EXIT
-
-    sudo mkdir -p /usr/share/icons
-
-    curl -fL \
-        --connect-timeout 60 \
-        "$ROSE_PINE_CURSOR_URL" \
-        -o "$TMP_CURSOR"
-
-    # --no-same-owner: root tar defaults to restoring the archive's stored
-    # ownership (upstream's uid/gid); system files must be root:root.
-    sudo tar -xJf "$TMP_CURSOR" \
-        --no-same-owner \
-        -C /usr/share/icons
-
-    rm -f "$TMP_CURSOR"
-    trap - EXIT
-else
-    echo "    Rosé Pine cursor already installed."
-fi
-
-echo "==> Setting Rosé Pine cursor theme"
-
-gsettings set org.gnome.desktop.interface cursor-theme 'BreezeX-RosePine-Linux'
-gsettings set org.gnome.desktop.interface cursor-size 24
-
-prepare_dotfiles_checkout
-
-WEB_APP_SOURCE="$DOTFILES_DIR/webapps/fedora-web-app"
-if [[ ! -f "$WEB_APP_SOURCE" || -L "$WEB_APP_SOURCE" || ! -x "$WEB_APP_SOURCE" ]]; then
-    echo "ERROR: Required web-app manager is missing or not a regular executable:" >&2
-    echo "       $WEB_APP_SOURCE" >&2
-    exit 1
-fi
-
-activate_dotfiles
-
-echo "==> Provisioning the Outlook web app"
-"$WEB_APP_SOURCE" preset outlook
-
-echo "==> Installing Fedora reminder service"
-"$DOTFILES_DIR/reminders/install.sh"
-
-update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
-
-if [[ -d "$BACKUP_DIR" ]]; then
-    echo "    previous configs saved under: $BACKUP_DIR"
-fi
-
-SCREENSHOT="$HOME/.config/niri/screenshot.sh"
-
-if [[ ! -e "$SCREENSHOT" ]]; then
-    cat > "$SCREENSHOT" <<'EOF'
+    if [[ ! -e "$SCREENSHOT" ]]; then
+        cat > "$SCREENSHOT" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -646,46 +473,45 @@ geometry="$(slurp)"
 grim -g "$geometry" - | satty --no-window-decoration -f -
 EOF
 
-    chmod +x "$SCREENSHOT"
-fi
+        chmod +x "$SCREENSHOT"
+    fi
 
-if [[ ! -e "$HOME/.zshrc" ]]; then
-    cat > "$HOME/.zshrc" <<'EOF'
+    if [[ ! -e "$HOME/.zshrc" ]]; then
+        cat > "$HOME/.zshrc" <<'EOF'
 export PATH="$HOME/.local/bin:$PATH"
 eval "$(starship init zsh)"
 EOF
-elif ! grep -Fq 'starship init zsh' "$HOME/.zshrc"; then
-    echo 'NOTE: ~/.zshrc does not contain: eval "$(starship init zsh)"'
-fi
+    elif ! grep -Fq 'starship init zsh' "$HOME/.zshrc"; then
+        echo 'NOTE: ~/.zshrc does not contain: eval "$(starship init zsh)"'
+    fi
 
-echo "==> Setting GTK/libadwaita preference to dark"
-if command -v gsettings >/dev/null 2>&1; then
-    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' || true
-    gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' || true
-fi
+    echo "==> Setting GTK/libadwaita preference to dark"
+    if command -v gsettings >/dev/null 2>&1; then
+        gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' || true
+        gsettings set org.gnome.desktop.interface gtk-theme 'Adwaita-dark' || true
+    fi
 
-echo "==> Configuring preferred KDE file chooser portal for niri"
-PORTAL_CONFIG="$HOME/.config/xdg-desktop-portal/niri-portals.conf"
+    echo "==> Configuring preferred KDE file chooser portal for niri"
+    PORTAL_CONFIG="$HOME/.config/xdg-desktop-portal/niri-portals.conf"
 
-if [[ ! -e "$PORTAL_CONFIG" ]]; then
-    cat > "$PORTAL_CONFIG" <<'EOF'
+    if [[ ! -e "$PORTAL_CONFIG" ]]; then
+        cat > "$PORTAL_CONFIG" <<'EOF'
 [preferred]
 default=gtk;
 org.freedesktop.impl.portal.FileChooser=kde;
 EOF
-fi
+    fi
+}
 
-if [[ "$WITH_SATTY_COPR" -eq 1 ]]; then
+install_satty() {
     echo "==> Installing Satty from COPR"
 
     sudo dnf -y install dnf-plugins-core
     sudo dnf -y copr enable mineiro/satty
     sudo dnf -y install satty
-else
-    echo "NOTE: Satty not installed. Use --with-satty-copr if needed."
-fi
+}
 
-if [[ "$WITH_GAMING" -eq 1 ]]; then
+install_steam() {
     echo "==> Installing Steam and gaming support from RPM Fusion"
 
     sudo dnf install -y \
@@ -703,17 +529,23 @@ if [[ "$WITH_GAMING" -eq 1 ]]; then
         bluez-tools \
         joystick-support \
         kernel-modules-extra
+}
 
+install_lact() {
     echo "==> Installing LACT GPU control daemon from ilyaz/LACT COPR"
     sudo dnf -y copr enable ilyaz/LACT
     sudo dnf -y install lact
     sudo systemctl enable --now lactd
+}
 
+install_heroic() {
     echo "==> Installing Heroic Games Launcher from Flathub"
     flatpak remote-add --user --if-not-exists \
         flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     flatpak install --user -y flathub com.heroicgameslauncher.hgl
+}
 
+configure_controllers() {
     echo "==> Enabling USB and Bluetooth Xbox controller support"
     sudo systemctl enable --now bluetooth
     printf '%s\n' xpad uhid | sudo tee /etc/modules-load.d/gaming-controllers.conf >/dev/null
@@ -726,9 +558,9 @@ if [[ "$WITH_GAMING" -eq 1 ]]; then
         echo "    expected to load at next boot via modules-load.d."
     fi
     sudo modprobe uhid 2>/dev/null || true
-fi
+}
 
-if [[ "$WITH_DOCKER" -eq 1 ]]; then
+install_docker() {
     echo "==> Installing Docker CE"
 
     sudo dnf -y install dnf-plugins-core
@@ -747,21 +579,9 @@ if [[ "$WITH_DOCKER" -eq 1 ]]; then
 
     ensure_install_user_group docker
     sudo systemctl enable --now docker
-fi
+}
 
-if [[ "$WITH_CONTAINERLAB" -eq 1 ]]; then
-    echo "==> Installing containerlab"
-
-    bash -c "$(curl -sL https://get.containerlab.dev)"
-
-    ensure_install_user_group clab_admins
-
-    if getent group docker >/dev/null; then
-        ensure_install_user_group docker
-    fi
-fi
-
-if [[ "$CONFIGURE_NETWORK" -eq 1 ]]; then
+configure_static_network() {
     echo
     echo "==> Static network configuration"
     echo "Target: $STATIC_IP  gateway: $STATIC_GW  DNS: $STATIC_DNS"
@@ -787,16 +607,19 @@ if [[ "$CONFIGURE_NETWORK" -eq 1 ]]; then
             echo "  sudo nmcli connection up \"$NM_CONN\""
         fi
     fi
-fi
+}
 
-echo "==> Installing and configuring Noctalia Greeter"
-"$DOTFILES_DIR/install-noctalia-greeter.sh"
+install_greeter() {
+    echo "==> Installing and configuring Noctalia Greeter"
+    "$DOTFILES_DIR/install-noctalia-greeter.sh"
 
-echo "==> Enabling greetd and graphical boot"
-sudo systemctl set-default graphical.target
-sudo systemctl disable gdm 2>/dev/null || true
-sudo systemctl enable greetd
+    echo "==> Enabling greetd and graphical boot"
+    sudo systemctl set-default graphical.target
+    sudo systemctl disable gdm 2>/dev/null || true
+    sudo systemctl enable greetd
+}
 
+apply_provisioning_plan
 echo
 echo "============================================================"
 echo "Bootstrap complete."

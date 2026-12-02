@@ -44,7 +44,6 @@ resolve_dotfiles_checkout() {
 
     DOTFILES_REPO="$(dotfiles_source_path "$PWD" "$DOTFILES_REPO")" || return
     DOTFILES_DIR="$(realpath -m -- "$EXTERNAL_DOTFILES_DIR")" || return
-    # Git may still need to be installed on a fresh Fedora bootstrap.
     if [[ -n "$DOTFILES_BRANCH" ]] && command -v git >/dev/null; then
         validate_dotfiles_branch || return
     fi
@@ -71,11 +70,25 @@ report_dotfiles_checkout() {
 }
 
 prepare_dotfiles_checkout() {
-    [[ -n "$DOTFILES_REPO" ]] || return 0
+    if [[ -n "$DOTFILES_REPO" ]]; then
+        if ! command -v git >/dev/null; then
+            printf 'ERROR: Git is required before bootstrap when using --dotfiles-repo.\n' >&2
+            return 1
+        fi
+        update_dotfiles_checkout || return
+    fi
+    validate_dotfiles_inputs
+}
 
+update_dotfiles_checkout() {
     if [[ "$REUSE_DOTFILES_CHECKOUT" -eq 1 ]]; then
         verify_dotfiles_origin || return
         git -C "$DOTFILES_DIR" fetch -- origin "refs/heads/$DOTFILES_BRANCH" || return
+        if [[ -L "$HOME/.config/niri" && -d "$HOME/.config/niri" &&
+            "$(readlink -f -- "$HOME/.config/niri")" == "$DOTFILES_DIR/niri" ]]; then
+            update_active_dotfiles_checkout
+            return
+        fi
         if git -C "$DOTFILES_DIR" show-ref --verify --quiet "refs/heads/$DOTFILES_BRANCH"; then
             git -C "$DOTFILES_DIR" switch --no-guess -- "$DOTFILES_BRANCH" || return
             git -C "$DOTFILES_DIR" merge --ff-only FETCH_HEAD
@@ -95,6 +108,72 @@ prepare_dotfiles_checkout() {
             return 1
         fi
     fi
+}
+
+update_active_dotfiles_checkout() {
+    local branch_ref="refs/heads/$DOTFILES_BRANCH" current_ref candidate
+    current_ref="$(git -C "$DOTFILES_DIR" symbolic-ref --quiet HEAD)" || current_ref=
+    candidate="$(git -C "$DOTFILES_DIR" rev-parse FETCH_HEAD)" || return
+
+    if git -C "$DOTFILES_DIR" show-ref --verify --quiet "$branch_ref"; then
+        if git -C "$DOTFILES_DIR" merge-base --is-ancestor "$candidate" "$branch_ref"; then
+            candidate="$(git -C "$DOTFILES_DIR" rev-parse "$branch_ref")" || return
+        elif ! git -C "$DOTFILES_DIR" merge-base --is-ancestor "$branch_ref" "$candidate"; then
+            printf 'ERROR: Cannot fast-forward active dotfiles branch %s.\n' "$DOTFILES_BRANCH" >&2
+            return 1
+        fi
+    fi
+
+    validate_active_dotfiles_update "$candidate" || return
+    if [[ "$current_ref" == "$branch_ref" ]]; then
+        git -C "$DOTFILES_DIR" merge --ff-only "$candidate"
+    elif git -C "$DOTFILES_DIR" show-ref --verify --quiet "$branch_ref"; then
+        # Advance the inactive branch before switching to avoid exposing an unvalidated revision.
+        git -C "$DOTFILES_DIR" fetch --no-tags --no-write-fetch-head . "$candidate:$branch_ref" || return
+        git -C "$DOTFILES_DIR" switch --no-guess -- "$DOTFILES_BRANCH"
+    else
+        git -C "$DOTFILES_DIR" switch -c "$DOTFILES_BRANCH" "$candidate"
+    fi
+}
+
+validate_active_dotfiles_update() (
+    local candidate="$1" scratch
+    scratch="$(mktemp -d)" || return
+    trap 'rm -rf -- "$scratch"' EXIT
+    set -o pipefail
+
+    git -C "$DOTFILES_DIR" archive "$candidate" | tar -xf - -C "$scratch" || return
+    ( DOTFILES_DIR="$scratch"; validate_dotfiles_inputs ) || return
+
+    if ! git -C "$DOTFILES_DIR" diff --quiet HEAD "$candidate" -- niri; then
+        # Apply the pending tracked changes to a copy of the actual config, including ignored theme files.
+        mkdir -- "$scratch/live" || return
+        cp -a -- "$DOTFILES_DIR/niri" "$scratch/live/niri" || return
+        git -C "$DOTFILES_DIR" diff --binary --no-ext-diff --no-textconv HEAD "$candidate" -- niri |
+            git -C "$scratch/live" apply --binary || return
+        # An active link sees the Git update immediately. Validate exactly
+        # what will be present then, including any generated theme already in use.
+        echo "==> Validating candidate for the active Niri configuration"
+        niri validate -c "$scratch/live/niri/config.kdl" || return
+    fi
+)
+
+validate_dotfiles_inputs() {
+    local path
+    for path in webapps/fedora-web-app reminders/install.sh reminders/fedora-reminder \
+        install-noctalia-greeter.sh configure-noctalia-greeter.sh; do
+        if [[ ! -f "$DOTFILES_DIR/$path" || ! -x "$DOTFILES_DIR/$path" || -L "$DOTFILES_DIR/$path" ]]; then
+            printf 'ERROR: Required dotfiles input is missing or not a regular executable: %s\n' "$DOTFILES_DIR/$path" >&2
+            return 1
+        fi
+    done
+    for path in noctalia-greeter/greeter.toml noctalia-greeter/sync.toml \
+        noctalia-greeter/noctalia-greeter.conf noctalia-greeter/password-hint-contrast.patch; do
+        if [[ ! -f "$DOTFILES_DIR/$path" || ! -r "$DOTFILES_DIR/$path" || -L "$DOTFILES_DIR/$path" ]]; then
+            printf 'ERROR: Required dotfiles input is missing or not a readable regular file: %s\n' "$DOTFILES_DIR/$path" >&2
+            return 1
+        fi
+    done
 }
 
 # Keep the journal and traps scoped to one activation.
