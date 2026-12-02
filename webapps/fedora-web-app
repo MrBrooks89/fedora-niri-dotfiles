@@ -176,7 +176,8 @@ ensure_managed_directory() {
     local directory="$1"
 
     if [[ ! -e "$directory" && ! -L "$directory" ]]; then
-        mkdir -m 0700 -- "$directory" || die "Cannot create managed directory: $directory"
+        mkdir -m 0700 -- "$directory" || [[ -d "$directory" ]] ||
+            die "Cannot create managed directory: $directory"
     fi
     assert_managed_directory "$directory"
 }
@@ -230,37 +231,62 @@ remove_managed_file() {
     rm -f -- "$destination"
 }
 
-write_atomic() (
-    local destination="$1"
-    local temporary=""
-
-    trap '[[ -z "${temporary:-}" ]] || rm -f -- "$temporary"' EXIT
-
+lock_storage() {
     recheck_storage
-    assert_safe_destination "$destination"
-    temporary="$(mktemp --tmpdir="$TEMP_DIR" ".${destination##*/}.XXXXXX")" || die "Cannot create temporary file for: $destination"
-
-    cat > "$temporary" || die "Cannot write temporary file for: $destination"
-
+    # Both callers run in subshells, so descriptor 9 closes on command exit.
+    exec 9< "$TEMP_DIR" || die "Cannot open managed storage lock."
+    flock -x 9 || die "Cannot lock managed storage."
     recheck_storage
-    assert_safe_destination "$destination"
-    mv -fT -- "$temporary" "$destination" || die "Cannot replace destination safely: $destination"
-    temporary=""
-)
+}
 
-write_web_app() {
+publish_staged_file() {
+    local source="$PWD/$1"
+    local destination="$2"
+    local directory="${destination%/*}"
+    local source_device destination_device temporary
+
+    source_device="$(stat -c %d -- .)" || return 1
+    destination_device="$(stat -c %d -- "$directory")" || return 1
+    if [[ "$source_device" == "$destination_device" ]]; then
+        mv --no-copy -fT -- "$source" "$destination"
+        return
+    fi
+
+    # A mounted child directory needs a copy on its own filesystem before
+    # the final rename. Pin the directory throughout copy and cleanup.
+    (
+        assert_data_root
+        assert_managed_directory "$directory"
+        cd -- "$directory" || return 1
+        [[ "$directory" -ef . ]] || return 1
+        temporary="$(mktemp .fedora-web-app.XXXXXX)" || return 1
+        trap 'rm -f -- "$temporary"' EXIT
+        cp -p -- "$source" "$temporary" || return 1
+        assert_data_root
+        assert_managed_directory "$directory"
+        assert_safe_destination "$destination"
+        [[ "$directory" -ef . ]] || return 1
+        mv --no-copy -fT -- "$temporary" "${destination##*/}"
+    )
+}
+
+write_web_app() (
     local id="$1"
     local name="$2"
     local url="$3"
     local config_file
     local desktop_file
     local desktop_exec
+    local staging
+    local interrupted=0
+    local retain_backup=false
 
     valid_id "$id" || die "ID must match [a-z0-9][a-z0-9-]{0,62}."
     valid_name "$name" || die "Name must be 1-63 letters, numbers, spaces, dots, underscores, or hyphens."
     valid_url "$url" || die "URL must be a well-formed HTTP(S) URL without whitespace, backslashes, or credentials."
 
     prepare_storage
+    lock_storage
     config_file="$CONFIG_DIR/${APP_PREFIX}${id}.tsv"
     desktop_file="$APPLICATIONS_DIR/${APP_PREFIX}${id}.desktop"
     # The bootstrap links this fixed command name into the user-local PATH.
@@ -270,7 +296,19 @@ write_web_app() {
     assert_safe_destination "$desktop_file"
     assert_safe_destination "$config_file"
 
-    write_atomic "$desktop_file" <<EOF
+    staging="$(mktemp -d --tmpdir="$TEMP_DIR" .add.XXXXXX)" || die "Cannot stage web app."
+    cd -- "$staging" || die "Cannot enter web app staging directory."
+    trap '
+        if "$retain_backup"; then
+            printf "Previous launcher backup: %s\n" "$staging/previous.desktop" >&2
+        else
+            rm -f -- new.desktop new.tsv previous.desktop
+            if [[ "$staging" -ef . ]]; then
+                rmdir -- "$staging"
+            fi
+        fi
+    ' EXIT
+    (umask 077; cat > new.desktop) <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
@@ -286,18 +324,48 @@ X-Fedora-Web-App-Id=$id
 EOF
 
     if command -v desktop-file-validate >/dev/null 2>&1; then
-        desktop-file-validate "$desktop_file" || {
-            remove_managed_file "$desktop_file"
-            die "Generated desktop entry failed desktop-file-validate."
-        }
+        desktop-file-validate new.desktop || die "Generated desktop entry failed desktop-file-validate."
     fi
 
-    write_atomic "$config_file" <<EOF
+    (umask 077; cat > new.tsv) <<EOF
 $name	$url
 EOF
+    recheck_storage
+    assert_safe_destination "$desktop_file"
+    assert_safe_destination "$config_file"
+    if [[ -f "$desktop_file" ]]; then
+        cp -p -- "$desktop_file" previous.desktop || die "Cannot back up the previous launcher."
+    fi
+
+    trap 'interrupted=129' HUP
+    trap 'interrupted=130' INT
+    trap 'interrupted=143' TERM
+    publish_staged_file new.desktop "$desktop_file" || die "Cannot replace launcher: $desktop_file"
+    # The record is the final commit. A failed update leaves the old record in
+    # place, so only the launcher needs to be restored.
+    if (( interrupted != 0 )) ||
+        ! (recheck_storage; assert_safe_destination "$config_file"; publish_staged_file new.tsv "$config_file"); then
+        if [[ -f previous.desktop ]]; then
+            retain_backup=true
+        fi
+        assert_data_root
+        assert_managed_directory "$APPLICATIONS_DIR"
+        assert_managed_directory "$TEMP_DIR"
+        assert_safe_destination "$desktop_file"
+        if "$retain_backup"; then
+            publish_staged_file previous.desktop "$desktop_file" ||
+                die "Cannot restore previous launcher: $desktop_file"
+            retain_backup=false
+        else
+            rm -f -- "$desktop_file" || die "Cannot remove failed launcher: $desktop_file"
+        fi
+        (( interrupted == 0 )) || exit "$interrupted"
+        die "Cannot replace managed record: $config_file"
+    fi
+    trap - HUP INT TERM
     update_desktop_database
     printf 'Managed web app %q at %s\n' "$id" "$desktop_file"
-}
+)
 
 read_web_app() {
     local id="$1"
@@ -433,7 +501,7 @@ add_command() {
     write_web_app "$id" "$name" "$url"
 }
 
-remove_command() {
+remove_command() (
     [[ "${1:-}" == "--id" ]] || die "remove requires --id ID."
     require_value "$1" "${2:-}"
     [[ $# -eq 2 ]] || die "remove accepts only --id ID."
@@ -441,11 +509,12 @@ remove_command() {
     local id="$2"
     valid_id "$id" || die "ID must match [a-z0-9][a-z0-9-]{0,62}."
     prepare_storage
+    lock_storage
     remove_managed_file "$CONFIG_DIR/${APP_PREFIX}${id}.tsv"
     remove_managed_file "$APPLICATIONS_DIR/${APP_PREFIX}${id}.desktop"
     update_desktop_database
     printf 'Removed managed web app %q\n' "$id"
-}
+)
 
 list_command() {
     local config_file id record
