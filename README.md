@@ -848,17 +848,35 @@ Then run `codex` once and sign in. `Mod+A` opens Codex in Kitty, starting in
 codexbar usage --format json --json-only
 ```
 
-The tracked `noctalia/config.toml` declares the community plugin source,
-enables CodexBar Meter, and places it on the right side of the bar. After the
-bootstrap links that configuration, Noctalia should fetch and activate it.
-If the plugin has not yet been materialized, finish it from the UI:
+For OpenCode Go billing, the tracked `noctalia/config.toml` instead declares
+the community plugin source, enables **Opencode Go Usage**
+(`zumik3-del/opencode-go-usage`), and places its bar widget on the right side
+of the bar. After the bootstrap links that configuration, Noctalia should
+fetch and activate it. If the plugin has not yet been materialized, finish it
+from the UI:
 
-1. Open **Noctalia Settings → Plugins** and install/enable **CodexBar Meter**.
+1. Open **Noctalia Settings → Plugins** and install/enable
+   **Opencode Go Usage**, then paste your OpenCode Go API key (`oc_sk_...`)
+   into its **API key** setting. The key is stored by Noctalia in its GUI
+   state file (`~/.local/state/noctalia/settings.toml`); never commit it to
+   this repository.
 2. Open **Bar**, choose the desired section, and add
-   `salemsayed/codexbar-meter:bar`.
+   `zumik3-del/opencode-go-usage:bar`.
 
-The widget opens its usage panel on left-click and refreshes on right-click.
-Its default refresh interval is 60 seconds.
+The capsule reports the selected limit (5-hour by default, tracked as
+`bar_limit = "5h"`) and opens its usage panel on left-click. The tracked
+poll interval is 300 seconds; the panel's Refresh button forces an immediate
+poll. The plugin polls `https://opencode.ai/zen/go/v1/usage` directly and
+does not need the CodexBar CLI.
+
+Alongside the quota capsule, the tracked config enables **OpenCode Monitor**
+(`faented/opencode-monitor`). It is a read-only live view of local OpenCode
+sessions — running activity, permission/input waits, subagents, and recent
+sessions with tokens and cost — backed by a service that polls the local
+OpenCode v2 API (`~/.local/state/opencode/service.json`) every 2 seconds by
+default. It never sends prompts or answers permissions; do that in the
+OpenCode TUI. Left-clicking its bar widget opens the panel, or run
+`noctalia msg panel-toggle faented/opencode-monitor:panel`.
 
 ### Codex desktop guidance
 
