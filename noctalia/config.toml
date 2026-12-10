@@ -95,7 +95,7 @@ capsule_border = "outline_variant"
 
 start = ["cpu", "media"]
 center = ["workspaces"]
-end = ["tray", "screen-recorder", "codexbar", "volume", "network", "battery", "clock", "notification"]
+end = ["tray", "screen-recorder", "opencode-go", "volume", "network", "battery", "clock", "notification"]
 
 [widget.cpu]
 type = "sysmon"
@@ -113,8 +113,9 @@ type = "tray"
 [widget.screen-recorder]
 type = "mrbrooks/screen_recorder:recorder"
 
-[widget.codexbar]
-type = "salemsayed/codexbar-meter:bar"
+[widget.opencode-go]
+type = "zumik3-del/opencode-go-usage:bar"
+bar_limit = "5h"
 
 [widget.volume]
 type = "volume"
@@ -246,7 +247,7 @@ auto_hide = true
 magnification = false
 
 [plugins]
-enabled = ["mrbrooks/screen_recorder", "salemsayed/codexbar-meter", "mrbrooks/command-center"]
+enabled = ["mrbrooks/screen_recorder", "zumik3-del/opencode-go-usage", "mrbrooks/command-center"]
 auto_update = "all"
 
 [[plugins.source]]
@@ -282,7 +283,8 @@ video_source = "portal"
 audio_source = "default_output"
 show_cursor = false
 
-[plugin_settings."salemsayed/codexbar-meter"]
-codexbarPath = "codexbar"
-refreshIntervalSec = 60
-barProviderLimit = 1
+# OpenCode Go usage meter. The api_key ("oc_sk_...") is intentionally not
+# tracked here; set it once in Noctalia Settings -> Plugins, which stores it
+# in the GUI state file (~/.local/state/noctalia/settings.toml).
+[plugin_settings."zumik3-del/opencode-go-usage"]
+refresh_interval_sec = 300
