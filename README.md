@@ -869,6 +869,15 @@ poll interval is 300 seconds; the panel's Refresh button forces an immediate
 poll. The plugin polls `https://opencode.ai/zen/go/v1/usage` directly and
 does not need the CodexBar CLI.
 
+Alongside the quota capsule, the tracked config enables **OpenCode Monitor**
+(`faented/opencode-monitor`). It is a read-only live view of local OpenCode
+sessions — running activity, permission/input waits, subagents, and recent
+sessions with tokens and cost — backed by a service that polls the local
+OpenCode v2 API (`~/.local/state/opencode/service.json`) every 2 seconds by
+default. It never sends prompts or answers permissions; do that in the
+OpenCode TUI. Left-clicking its bar widget opens the panel, or run
+`noctalia msg panel-toggle faented/opencode-monitor:panel`.
+
 ### Codex desktop guidance
 
 The repository includes two instruction layers for Codex:

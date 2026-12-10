@@ -95,7 +95,7 @@ capsule_border = "outline_variant"
 
 start = ["cpu", "media"]
 center = ["workspaces"]
-end = ["tray", "screen-recorder", "opencode-go", "volume", "network", "battery", "clock", "notification"]
+end = ["tray", "screen-recorder", "opencode-go", "opencode-monitor", "volume", "network", "battery", "clock", "notification"]
 
 [widget.cpu]
 type = "sysmon"
@@ -116,6 +116,9 @@ type = "mrbrooks/screen_recorder:recorder"
 [widget.opencode-go]
 type = "zumik3-del/opencode-go-usage:bar"
 bar_limit = "5h"
+
+[widget.opencode-monitor]
+type = "faented/opencode-monitor:widget"
 
 [widget.volume]
 type = "volume"
@@ -247,7 +250,7 @@ auto_hide = true
 magnification = false
 
 [plugins]
-enabled = ["mrbrooks/screen_recorder", "zumik3-del/opencode-go-usage", "mrbrooks/command-center"]
+enabled = ["mrbrooks/screen_recorder", "zumik3-del/opencode-go-usage", "faented/opencode-monitor", "mrbrooks/command-center"]
 auto_update = "all"
 
 [[plugins.source]]
